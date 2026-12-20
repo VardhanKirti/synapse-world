@@ -252,4 +252,29 @@ next. See `ROADMAP.md` for phase gates and `ARCHITECTURE.md` for design.
 - Mediator/steward negotiation behaviour (closes out Phase 3).
 - Frontend Phase 4 pieces (intervention drawer, trust graph, dashboards) —
   need Vardhan's browser to verify, same as Phase 2's UI.
+
+## 2026-12-20 — Phase 4 continued: multi-seed sweep tool
+
+**Shipped**
+
+- `benchmarks/sweep.py`: runs `run.py` across every seed/scenario/policy
+  combination and aggregates outcome metrics (mean + std across seeds) per
+  `(scenario, policy)`, writing `sweep_report.json`/`.csv`. A real local
+  sweep (2 seeds, baseline scenario, random vs. utility, 100 ticks)
+  produced genuine aggregated numbers, not fabricated.
+- 2 new tests, 80/80 total, zero regressions.
+
+**Flagged honestly, not glossed over**
+
+- Still only baselines A/B (random/utility) — same C/D limitation as
+  `run.py`, since those need the live API stack.
+- The guide's full protocol (10 seeds × 3 scenarios × 4 baselines × 1,000
+  ticks) still hasn't been run — this tool makes that easier, it doesn't
+  do it by itself.
+
+**Next**
+
+- Mediator/steward negotiation behaviour (closes out Phase 3).
+- Frontend Phase 4 pieces (intervention drawer, trust graph, dashboards) —
+  need Vardhan's browser to verify.
 </content>

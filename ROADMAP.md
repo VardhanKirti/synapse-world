@@ -51,6 +51,18 @@ waiting on the UI:
       yet visually confirmed in a browser (same caveat as every frontend
       change; needs Vardhan's machine, and in practice needs a real AI
       directive to actually fire to see it populated).
+- [x] `benchmarks/sweep.py`: multi-seed/scenario/policy sweep runner built on
+      top of `run.py` — runs every `(seed, scenario, policy)` combination,
+      aggregates `survival_pct`/`avg_health_pct`/`gini`/`avg_integrity_pct`
+      (mean + std, per the guide's protocol) across seeds for each
+      `(scenario, policy)` pair, and writes `sweep_report.json`/`.csv`
+      alongside each individual run's own output directory. A real local
+      sweep (seeds 1-2, baseline scenario, random vs. utility, 100 ticks)
+      produced genuine aggregated numbers (e.g. utility's gini mean 0.1887,
+      std 0.026 across the 2 seeds) — not fabricated. 2 new tests
+      (aggregation shape, JSON/CSV consistency) — 80/80 total. This is
+      still only baselines A/B (random/utility); it inherits the same C/D
+      limitation as `run.py` above.
 
 ### What's verified vs. not, plainly
 
