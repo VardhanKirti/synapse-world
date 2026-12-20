@@ -237,6 +237,28 @@ evenly-spaced per-provider slot interval and a rolling 24-hour attempt cap
 — so budget state survives an API process restart, and two world runners
 in the same process can't double-spend the same slot.
 
+## Phase 3: memory and retrieval
+
+`apps/api/synapse_api/memory/` generates one `Memory` row per tick for each
+event matching a small template table (`store.generate_memories`) — plain
+Python, no I/O, called right after `repo.append_events` in the same
+transaction. Embedding happens separately (`store.embed_pending`), batched
+and best-effort: if `LocalEmbedder` can't load (no model downloaded, or no
+`sentence-transformers` installed), rows simply keep a `NULL` embedding
+forever and retrieval falls back to lexical-only — nothing crashes, nothing
+blocks the tick loop.
+
+`store.retrieve()` is what the AI orchestrator calls before building a
+`DecisionRequest`: it fetches each citizen's own memories (scoped by
+`world_id`+`citizen_id` before any ranking happens), combines a Postgres
+full-text search (`ts_rank`) with a pgvector cosine-distance search via
+reciprocal rank fusion, and falls back to "most important, most recent" if
+neither ranking matches anything. The result becomes `evidence`/
+`evidence_ids` on the request — the model actually sees relevant past
+context, and `evidence_ids` records exactly which memories informed a
+decision (for later audit, not as proof the model "really" reasoned about
+them — guide §07's acceptance note applies here too).
+
 ## Why a modular monolith (ADR-0001)
 
 See `docs/adr/0001-modular-monolith.md`. Summary: one world runner process

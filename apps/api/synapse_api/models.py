@@ -20,8 +20,11 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
+from pgvector.sqlalchemy import Vector
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+EMBEDDING_DIM = 384  # sentence-transformers all-MiniLM-L6-v2 (guide §08)
 
 
 class Base(DeclarativeBase):
@@ -127,3 +130,22 @@ class UsageLedger(Base):
     __table_args__ = (
         CheckConstraint("status in ('reserved','committed','failed')", name="usage_ledger_status_valid"),
     )
+
+
+class Memory(Base):
+    """Episodic memory tier (guide §08). Generated from committed domain
+    events via deterministic templates — never from a paid summarization
+    call. ``embedding`` is nullable: if no embedder is configured (or the
+    local model can't be loaded), lexical search alone still works."""
+
+    __tablename__ = "memories"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    world_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    citizen_id: Mapped[int] = mapped_column(Integer)
+    tick: Mapped[int] = mapped_column(Integer)
+    text: Mapped[str] = mapped_column(String(500))
+    importance: Mapped[int] = mapped_column(Integer, default=0)
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIM), nullable=True)
+    source_event_seq: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

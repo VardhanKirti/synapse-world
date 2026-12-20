@@ -26,6 +26,8 @@ from . import repo
 from .ai.gateway import build_providers
 from .ai.orchestrator import DeliberationOrchestrator
 from .config import settings
+from .memory.embedder import build_embedder
+from .memory.store import embed_pending, generate_memories
 
 logger = logging.getLogger("synapse.runner")
 
@@ -135,6 +137,9 @@ class WorldRunner:
             ]
             events = self.engine.step(domain_commands)
             await repo.append_events(session, self.world_id, events)
+            for memory in generate_memories(self.world_id, events):
+                session.add(memory)
+            await embed_pending(session, build_embedder())
 
             # Correlate command_applied/command_rejected events back to the
             # originating DB row via the command_seq the engine stamped on.

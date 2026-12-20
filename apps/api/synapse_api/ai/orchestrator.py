@@ -29,6 +29,8 @@ from synapse_domain import WorldState
 from synapse_domain.model import Citizen
 
 from .. import repo
+from ..memory.embedder import build_embedder
+from ..memory.store import retrieve
 from .contract import ALL_ACTIONS, DecisionRequest
 from .gateway import AIGateway
 from .providers.base import Provider
@@ -97,6 +99,17 @@ class DeliberationOrchestrator:
     async def _deliberate(self, request: DecisionRequest, world_id: uuid.UUID) -> None:
         try:
             async with self._sessionmaker() as session:
+                embedder = build_embedder()
+                query_text = (
+                    f"{request.role} citizen, hunger {request.needs.get('hunger', 0)}, "
+                    f"thirst {request.needs.get('thirst', 0)}, energy {request.needs.get('energy', 0)}"
+                )
+                memories = await retrieve(session, world_id, request.citizen_id, query_text, embedder)
+                if memories:
+                    request = request.model_copy(update={
+                        "evidence_ids": [str(m.id) for m in memories],
+                        "evidence": [m.text for m in memories],
+                    })
                 gateway = AIGateway(session, self._provider_factory())
                 result = await gateway.propose(request, world_id)
                 if result is None:

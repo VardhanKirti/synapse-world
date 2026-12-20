@@ -1,0 +1,143 @@
+"""Episodic memory generation and hybrid retrieval (guide §08).
+
+Generation is deterministic templates over committed domain events — no
+paid summarization loop. Retrieval combines lexical (Postgres full-text
+`ts_rank`) and semantic (pgvector cosine distance) rankings via reciprocal
+rank fusion, filtered to one world/citizen before ranking (guide: "Filter
+by world and citizen visibility before ranking").
+"""
+
+from __future__ import annotations
+
+import uuid
+
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from synapse_domain.events import Event
+
+from ..models import Memory
+from .embedder import Embedder
+
+# Only a deliberately small subset of event kinds become memories — frequent,
+# low-signal events (every gather/eat/drink/move) would blow up both storage
+# and retrieval noise for no benefit. Each entry maps a kind to
+# (text_template, base_importance); payload fields fill the template.
+TEMPLATES: dict[str, tuple[str, int]] = {
+    "citizen_died": ("citizen {citizen_id} died (cause: {cause})", 1000),
+    "plan_failed": ("failed to {action} while trying to {purpose} ({consecutive} times in a row)", 300),
+    "sold": ("sold {quantity} {resource} at settlement {settlement_id} for {credits} credits", 200),
+    "bought": ("bought {quantity} {resource} at settlement {settlement_id} for {credits} credits", 200),
+    "repaired": ("repaired settlement {settlement_id} storage ({before} -> {after} integrity)", 250),
+    "directive_issued": ("was told by the AI advisor to {action}: \"{reason_summary}\"", 400),
+}
+
+
+def generate_memories(world_id: uuid.UUID, events: list[Event]) -> list[Memory]:
+    """Pure function: committed events in, candidate Memory rows out (not
+    yet persisted — caller adds them to a session)."""
+    out: list[Memory] = []
+    for ev in events:
+        spec = TEMPLATES.get(ev.kind)
+        if spec is None:
+            continue
+        payload = ev.payload
+        citizen_id = payload.get("citizen_id")
+        if citizen_id is None:
+            continue
+        template, base_importance = spec
+        try:
+            rendered = template.format(**payload)
+        except KeyError:
+            continue  # a payload missing an expected field is skipped, not guessed at
+        importance = base_importance
+        if ev.kind == "plan_failed":
+            importance = min(900, base_importance + 50 * int(payload.get("consecutive", 1)))
+        out.append(Memory(
+            world_id=world_id, citizen_id=citizen_id, tick=ev.tick,
+            text=rendered[:500], importance=importance,
+            embedding=None, source_event_seq=ev.seq,
+        ))
+    return out
+
+
+async def embed_pending(session: AsyncSession, embedder: Embedder, batch_size: int = 32) -> int:
+    """Fill in ``embedding`` for rows that don't have one yet. Safe to call
+    repeatedly (e.g. once per tick) — a no-op once everything is embedded,
+    and a permanent no-op if no embedder is available (lexical search still
+    works without it)."""
+    if not embedder.available():
+        return 0
+    rows = (
+        await session.execute(
+            select(Memory).where(Memory.embedding.is_(None)).limit(batch_size)
+        )
+    ).scalars().all()
+    if not rows:
+        return 0
+    vectors = embedder.embed_batch([r.text for r in rows])
+    for row, vec in zip(rows, vectors):
+        row.embedding = vec
+    await session.flush()
+    return len(rows)
+
+
+async def retrieve(
+    session: AsyncSession,
+    world_id: uuid.UUID,
+    citizen_id: int,
+    query_text: str,
+    embedder: Embedder,
+    k: int = 5,
+    candidate_pool: int = 20,
+) -> list[Memory]:
+    """Top-k memories for one citizen's current dilemma, by reciprocal rank
+    fusion of lexical and (if available) semantic rankings, each weighted
+    toward higher importance and more recent ticks as a tiebreak."""
+    lexical_stmt = (
+        select(Memory.id)
+        .where(
+            Memory.world_id == world_id, Memory.citizen_id == citizen_id,
+            text("to_tsvector('english', text) @@ plainto_tsquery('english', :q)"),
+        )
+        .params(q=query_text)
+        .order_by(text("ts_rank(to_tsvector('english', text), plainto_tsquery('english', :q)) DESC"))
+        .limit(candidate_pool)
+    )
+    lexical_ids = list((await session.execute(lexical_stmt)).scalars())
+
+    semantic_ids: list[uuid.UUID] = []
+    if embedder.available() and query_text.strip():
+        [query_vec] = embedder.embed_batch([query_text])
+        semantic_stmt = (
+            select(Memory.id)
+            .where(Memory.world_id == world_id, Memory.citizen_id == citizen_id, Memory.embedding.is_not(None))
+            .order_by(Memory.embedding.cosine_distance(query_vec))
+            .limit(candidate_pool)
+        )
+        semantic_ids = list((await session.execute(semantic_stmt)).scalars())
+
+    if not lexical_ids and not semantic_ids:
+        # Nothing matched either ranking; fall back to the most important
+        # recent memories so retrieval degrades gracefully rather than
+        # returning nothing at all.
+        fallback_stmt = (
+            select(Memory)
+            .where(Memory.world_id == world_id, Memory.citizen_id == citizen_id)
+            .order_by(Memory.importance.desc(), Memory.tick.desc())
+            .limit(k)
+        )
+        return list((await session.execute(fallback_stmt)).scalars())
+
+    rrf: dict[uuid.UUID, float] = {}
+    for rank, mid in enumerate(lexical_ids):
+        rrf[mid] = rrf.get(mid, 0.0) + 1.0 / (60 + rank)
+    for rank, mid in enumerate(semantic_ids):
+        rrf[mid] = rrf.get(mid, 0.0) + 1.0 / (60 + rank)
+
+    ordered_ids = sorted(rrf, key=lambda mid: -rrf[mid])[:k]
+    if not ordered_ids:
+        return []
+    rows = (await session.execute(select(Memory).where(Memory.id.in_(ordered_ids)))).scalars().all()
+    by_id = {r.id: r for r in rows}
+    return [by_id[mid] for mid in ordered_ids if mid in by_id]

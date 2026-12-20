@@ -35,6 +35,7 @@ class DecisionRequest(BaseModel):
     needs: dict[str, int]
     allowed_actions: list[ActionName]
     evidence_ids: list[str] = Field(default_factory=list)
+    evidence: list[str] = Field(default_factory=list)  # retrieved memory text, same order as evidence_ids
     category: Category = "citizen_decision"
     deadline_seconds: float = 15.0
 
@@ -78,7 +79,7 @@ def build_user_payload(request: DecisionRequest) -> dict:
         "role": request.role,
         "needs": request.needs,
         "allowed_actions": list(request.allowed_actions),
-        "evidence_ids": request.evidence_ids,
+        "evidence": request.evidence,
     }
 
 

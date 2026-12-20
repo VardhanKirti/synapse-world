@@ -59,6 +59,19 @@ local policy distillation, 100–500 citizen stress mode, advanced diffusion.
       against a real Postgres, gateway routing/fallback, orchestrator
       trigger/cooldown/dispatch end-to-end with `FakeProvider`) — 60/60
       total passing, including all of Phase 1/2's existing suite unchanged.
+- [x] `apps/api/synapse_api/memory/`: episodic memory tier (guide §08) —
+      `memories` Postgres table (pgvector `embedding` column + full-text GIN
+      index), deterministic event→text templates (no paid summarization),
+      `LocalEmbedder` (sentence-transformers, lazy-loaded) with graceful
+      degradation to lexical-only search if it can't load, and hybrid
+      retrieval (lexical `ts_rank` + semantic cosine distance combined by
+      reciprocal rank fusion, filtered to one world/citizen first). Wired
+      into both the tick loop (memories generated every tick from the
+      events that were just persisted) and the orchestrator (retrieved
+      memories become a citizen's `evidence`/`evidence_ids` in its next
+      `DecisionRequest`, so a provider actually sees relevant past context,
+      not just current needs). 6 more tests (generation, embedding,
+      retrieval ranking, fallback, citizen-scoping) — 66/66 total.
 
 ### What's verified vs. not, plainly
 
@@ -85,13 +98,28 @@ local policy distillation, 100–500 citizen stress mode, advanced diffusion.
   adapter is exercised and returns actual token/cost usage from the
   Anthropic API — tracked honestly as a gap in `usage_ledger`'s
   `estimated_cost_usd`/`actual_cost_usd` columns, not invented.
+- `LocalEmbedder` is likewise **unverified live**: downloading the
+  `all-MiniLM-L6-v2` weights needs huggingface.co, which this sandbox's
+  network allowlist also excludes. The retrieval SQL/ranking logic itself
+  is tested against a real Postgres with a test-only deterministic
+  embedder (`HashEmbedder`, feature hashing — never a production path);
+  whether it can actually load the real model has to be checked from
+  Vardhan's machine or any environment with real egress.
+- Only 6 event kinds generate memories (`citizen_died`, `plan_failed`,
+  `sold`, `bought`, `repaired`, `directive_issued`) — a deliberate choice to
+  keep the table and retrieval signal-to-noise reasonable rather than
+  recording every gather/eat/drink/move. Easy to extend; documented rather
+  than silently narrow.
+- The guide's §08 "Evaluation" deliverable (50 labeled retrieval queries,
+  recall@5 comparison across recency/lexical/vector/hybrid) is not built —
+  real future work, not faked with invented numbers.
 
 ### Known gaps carried forward in Phase 3
 
-- Local embeddings (sentence-transformers), the `memories` table + pgvector
-  index, and hybrid lexical/semantic retrieval (guide §08) — not started.
 - Negotiation protocol (offer/accept/reject/counter) and mediator/steward
   behaviours — not started; citizens still fall back to generic labour.
+- Semantic memory tier (stable summarized facts, e.g. trusted trade
+  partners) — not started; only the episodic tier exists so far.
 - Evidence inspector UI (surfacing `reason_summary`/`evidence_ids` per
   citizen) — not started; the data is captured (`DecisionRecord.source`
   already distinguishes `"ai"` from `"rule"`) but there's no frontend panel

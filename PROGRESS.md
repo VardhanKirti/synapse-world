@@ -165,4 +165,39 @@ next. See `ROADMAP.md` for phase gates and `ARCHITECTURE.md` for design.
   lexical+semantic search) and the negotiation protocol — the rest of
   Phase 3.
 - Then Phase 4 (UI intervention drawer, trust graph, benchmarks).
+
+## 2026-12-20 — Phase 3 continued: memory and retrieval
+
+**Shipped**
+
+- Episodic memory tier: `memories` Postgres table (pgvector embedding
+  column + full-text GIN index), deterministic event→text generation (6
+  event kinds, chosen deliberately to keep signal high), `LocalEmbedder`
+  with graceful lexical-only fallback, and hybrid (lexical+semantic via
+  reciprocal rank fusion) retrieval scoped per citizen. Wired into the tick
+  loop (generation) and the AI orchestrator (retrieval feeds a citizen's
+  `evidence`/`evidence_ids` into its next `DecisionRequest`).
+- 6 new tests, 66/66 total, zero regressions.
+- Caught and fixed a real bug before it reached Vardhan's machine: the
+  first version of `generate_memories` crashed with `TypeError: got
+  multiple values for keyword argument 'citizen_id'` (event payloads
+  already carry `citizen_id`, so passing it again as a kwarg collided) —
+  the full test suite caught it immediately (`test_recovery.py` exercises
+  the tick loop end-to-end), fixed, reverified.
+
+**Flagged honestly, not glossed over**
+
+- `LocalEmbedder` is unverified live for the same reason as the AI
+  providers: this sandbox can't reach huggingface.co to download the
+  model. Tests use a deterministic test-only `HashEmbedder` to verify the
+  retrieval SQL/ranking logic independent of real embedding quality.
+- The guide's §08 formal evaluation harness (50 labeled queries, recall@5)
+  is not built.
+- Only episodic memory exists; semantic memory (stable summarized facts)
+  and the negotiation protocol are still ahead.
+
+**Next**
+
+- Negotiation protocol, mediator/steward behaviours.
+- Then Phase 4 (UI intervention drawer, trust graph, benchmarks).
 </content>
