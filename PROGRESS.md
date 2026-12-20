@@ -3,6 +3,63 @@
 Most recent entry first. Each entry: what shipped, what was tested, what's
 next. See `ROADMAP.md` for phase gates and `ARCHITECTURE.md` for design.
 
+## 2026-12-20 — Phase 2: Postgres, FastAPI, WebSocket stream, React/PixiJS UI
+
+**Shipped**
+
+- `apps/api/synapse_api`: full REST + WebSocket API over a real Postgres
+  schema (worlds, events, snapshots, citizens, commands), Alembic
+  migrations, a world runner holding a per-world Postgres advisory lock, a
+  `SELECT ... FOR UPDATE SKIP LOCKED` command queue, idempotent command
+  submission, periodic snapshots, and crash-recovery catch-up replay.
+- `apps/web`: React + TypeScript + PixiJS vertical slice — seeded terrain
+  render, moving citizens via the WebSocket stream, citizen inspector,
+  reconnect with backoff.
+- `docker-compose.yml` (Postgres+pgvector, a one-shot `migrate` service,
+  the API) and `apps/api/Dockerfile`.
+
+**Tested**
+
+- 16 new integration tests against a **real** `pgvector/pgvector:pg16`
+  container (not mocked): health/scenarios, world creation, idempotent and
+  invalid commands, the WebSocket snapshot+delta contract, and — the one
+  that mattered most — crash recovery. All 41 tests (25 domain + 16 API)
+  pass; re-ran the API suite 3x back to back with no flakiness.
+- Manually ran the real API server (`uv run synapse-api`) against the same
+  container, outside the test harness: created a world via `curl`, watched
+  `tick`/`version` advance and `/metrics` update live.
+- Frontend: `tsc -b && vite build` and `oxlint` both clean. `npm run dev`
+  serves (confirmed the page loads), but **not visually verified in a
+  browser** — see the caveat below.
+
+**Found and fixed, not just found**
+
+- The crash-recovery integration test caught a real bug on the first run:
+  restarting a world runner from a snapshot taken before the last
+  committed tick re-ran those ticks and tried to re-insert already-durable
+  events with the same sequence numbers, violating the unique constraint.
+  Fixed with a proper catch-up replay (`WorldRunner._catch_up`, see
+  ARCHITECTURE.md) rather than papering over it with a broader
+  `ON CONFLICT DO NOTHING` alone — that stays in as defense-in-depth, not
+  as the actual fix.
+
+**Flagged honestly, not glossed over**
+
+- `docker compose build` could not be completed inside this sandbox (its
+  Docker build network can't reach pypi.org or ghcr.io, unlike this
+  session's own tool network) — the Dockerfile follows the standard
+  `uv`-in-Docker pattern but is unverified end-to-end. Asked Vardhan to run
+  `docker compose up --build` and report back.
+- The frontend was never rendered in an actual browser — no browser is
+  reachable from this container for a `localhost` server. Clean
+  compile/lint is not the same as "looks right"; asked Vardhan to check.
+
+**Next**
+
+- Begin Phase 3: typed decision contract, fake-provider pipeline, then real
+  Groq/Gemini/Claude adapters once Vardhan provides API keys, budget
+  ledger + paced scheduler, local embeddings, hybrid memory retrieval.
+
 ## 2026-12-20 — Phase 1 vertical slice: deterministic world engine
 
 **Shipped**

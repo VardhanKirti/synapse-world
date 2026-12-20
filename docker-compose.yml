@@ -1,0 +1,60 @@
+# Local-first stack (guide §04/§18). Postgres is the durable source of
+# truth; the API process also runs the world runner(s) in-process for now
+# (see ARCHITECTURE.md -> ADR-0001 "modular monolith" — a separate runner
+# process is a scale-path step, not a Phase 2 requirement).
+#
+# Usage:
+#   docker compose up --build
+#   docker compose exec api alembic upgrade head   # first run only
+#
+# The frontend (apps/web) is not containerized yet — run it with
+# `npm run dev` against VITE_API_BASE_URL=http://localhost:8000 (see
+# apps/web/.env.example). It will be added here once it needs serving
+# alongside the API rather than iterated on locally.
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: synapse
+      POSTGRES_PASSWORD: synapse
+      POSTGRES_DB: synapse
+    ports:
+      - "5432:5432"
+    volumes:
+      - synapse-postgres-data:/var/lib/postgresql/data
+      - ./infra/init-extensions.sql:/docker-entrypoint-initdb.d/init-extensions.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U synapse"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      DATABASE_URL: postgresql+asyncpg://synapse:synapse@postgres:5432/synapse
+    entrypoint: ["uv", "run", "--project", "/app", "alembic", "-c", "alembic.ini", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      DATABASE_URL: postgresql+asyncpg://synapse:synapse@postgres:5432/synapse
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+volumes:
+  synapse-postgres-data:

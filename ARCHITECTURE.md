@@ -18,8 +18,19 @@ packages/domain/synapse_domain/   <- pure simulation rules, zero I/O, zero deps
   serialize.py    canonical JSON + snapshot round-trip + state hash
   cli.py          headless runner for demos/benchmarks
 
-apps/api/      (Phase 2) FastAPI: commands, snapshots, WebSocket gateway
-apps/web/      (Phase 2) React/TS/PixiJS/Cytoscape/ECharts UI
+apps/api/synapse_api/   FastAPI: commands, snapshots, WebSocket gateway, world runner
+  config.py      environment-driven settings
+  db.py          async SQLAlchemy engine/session
+  models.py      ORM models (worlds, events, snapshots, citizens, commands)
+  schemas.py     Pydantic request/response models
+  repo.py        all SQL (advisory lock, CRUD, SKIP LOCKED queue claim)
+  runner.py      WorldRunner (the only caller of Engine.step) + RunnerRegistry
+  ws.py          WebSocket connection manager (fan-out, slow-client resync)
+  routes.py      REST + WS endpoints
+  main.py        app factory + lifespan
+  migrations/    Alembic
+
+apps/web/      React/TS/PixiJS vertical slice (Phase 2); Cytoscape/ECharts land in Phase 4
 packages/ai/   (Phase 3) inference gateway, memory retrieval, provider adapters
 workers/       (Phase 2/3) world runner process, inference worker
 ```
@@ -113,6 +124,78 @@ the 10k-tick row):
 Numbers are from one machine, one run each — treat as a rough order of
 magnitude, not a benchmark report. Phase 4 adds the seeded, multi-run
 benchmark harness the guide specifies (§16) with proper statistics.
+
+## Phase 2: persistence, API and the world runner
+
+### Postgres schema (Alembic, `apps/api/synapse_api/migrations`)
+
+`worlds`, `events` (PK `(world_id, seq)`), `snapshots` (PK `(world_id,
+tick)`), `citizens` (a denormalized per-citizen mirror written alongside
+snapshots, for `GET .../citizens/{id}` without loading a whole snapshot),
+`commands` (unique `(world_id, idempotency_key)`, plus `kind`/`params`/
+`seq`/`tick`/`error` — the guide's schema listing was a summary; these
+columns are what actually makes the queue and crash-recovery work, not
+decoration). `decisions` and `usage_ledger` are deliberately **not**
+created yet — they're Phase 3 tables with nothing to write to them until
+the provider adapters exist; adding empty schema now would just be dead
+weight to maintain.
+
+### World runner: ownership, the command queue, and crash recovery
+
+`runner.WorldRunner` is the **only** caller of `Engine.step` (ARCHITECTURE's
+domain/application boundary, enforced in practice: nothing else imports
+`synapse_domain.Engine`). One `WorldRunner` per live world, holding a
+Postgres advisory lock (`pg_try_advisory_lock`, keyed off the world's UUID)
+on a dedicated connection for its whole lifetime — this *is* the "one
+writer per world" guarantee from the guide, not just a convention.
+
+Each tick: claim due commands with `SELECT ... FOR UPDATE SKIP LOCKED`
+(so two runner instances can never claim the same command — relevant if a
+crashed process's row lock hasn't been released yet), call `Engine.step`,
+bulk-insert the resulting events (`ON CONFLICT (world_id, seq) DO NOTHING`
+— see below), update `worlds.tick/version`, snapshot every
+`snapshot_every_ticks` (default 100), and broadcast a delta over the
+WebSocket manager.
+
+**Crash recovery** (guide §11 acceptance: "kill runner mid-tick, restart,
+verify no duplicate transfer") is the one piece of Phase 2 that didn't work
+on the first pass — a dedicated integration test
+(`tests/api/test_recovery.py`) caught a real `UniqueViolationError`:
+restarting from a snapshot taken before the last committed tick replayed
+ticks whose events were already durably stored, with the engine's internal
+sequence counter starting over from the snapshot's value. The fix,
+matching the guide's own "Load nearest snapshot, apply committed events in
+sequence" (§11 "Replay and branching"): `WorldRunner.start()` now calls
+`_catch_up`, which re-ticks the loaded engine from the snapshot's tick to
+the world's last known tick using the *same commands* (looked up by the
+tick their outcome event recorded), discarding the resulting events rather
+than re-persisting them — the domain engine's determinism guarantee (see
+"Conservation invariant" above) means this reproduces the identical event
+stream bit-for-bit, so nothing is duplicated or lost. `append_events`'s
+`ON CONFLICT DO NOTHING` is a second layer of defense on top of this, not
+a substitute for it — guide §03's "idempotent result application".
+
+### WebSocket delta contract
+
+A delta carries both the tick's domain events *and* every citizen's
+current `{id, pos, alive, action}`. The events alone are not enough to
+animate anything: ordinary movement (walking toward a destination) emits
+no domain event — only semantic actions (gathered, sold, ate, ...) do. At
+12 citizens, sending every citizen's position each tick is simplest and
+cheap; this is flagged in ROADMAP.md as a real diffing/compaction task if
+it becomes a bandwidth problem at higher populations (P3 stress mode).
+
+### Frontend (`apps/web`)
+
+Vite + React + TypeScript. `useWorldStream` owns the WebSocket connection
+(snapshot on connect, deltas after, exponential-backoff-with-jitter
+reconnect); a small `zustand` store (`store.ts`) holds the live citizen
+map so PixiJS's own ticker reads from it directly instead of React
+re-rendering every frame (guide §12: "Do not rerender React for every
+sprite frame"). `PixiMap.tsx` draws terrain once per map load and citizen
+dots every ticker frame; positions are snapped to the tile grid rather
+than interpolated between ticks in this slice — correct, not yet polished
+(see ROADMAP.md gaps).
 
 ## Why a modular monolith (ADR-0001)
 

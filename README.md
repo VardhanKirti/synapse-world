@@ -12,32 +12,65 @@ the attached engineering guide). Phase plan and status:
 
 ## Status
 
-**Phase 1 of 5 in progress.** The deterministic world engine (map, citizens,
-economy, pathfinding, utility-based local decisions, validated interventions,
-snapshots, a headless CLI) is implemented and tested. No API, UI or AI layer
-yet — see `ROADMAP.md`.
+**Phases 1–2 of 5 done.** The deterministic world engine, Postgres
+persistence, FastAPI command/query API, world runner (with crash-recovery
+replay), WebSocket stream, and a React/PixiJS vertical slice are all
+implemented and tested. No AI layer yet — see `ROADMAP.md`, including two
+things only Vardhan can verify from this session: the Docker build
+(`docker compose up --build`, unverified in the sandbox this was built in)
+and the frontend's actual on-screen appearance (never rendered in a
+browser from that sandbox).
 
 ## Repository layout
 
 ```
 packages/domain/synapse_domain/   deterministic simulation rules (no deps)
-tests/domain/                     unit, property-based and determinism tests
+apps/api/synapse_api/             FastAPI app, Postgres persistence, world runner
+apps/web/                         React + TypeScript + PixiJS UI
+tests/domain/, tests/api/         unit/property/determinism tests; integration tests (real Postgres)
 docs/                             engineering blueprint, architecture notes, ADRs
+infra/                            docker-compose init scripts
 ```
 
-`apps/web`, `apps/api`, `packages/ai`, `workers`, `migrations`, `scenarios`,
-`benchmarks`, `infra` are created as each phase reaches them (see
-`ROADMAP.md`), per the guide's "implement complete, functional features
-incrementally" instruction — not scaffolded empty ahead of need.
+`packages/ai`, `workers`, `scenarios`, `benchmarks` are created as each
+phase reaches them (see `ROADMAP.md`), per the guide's "implement complete,
+functional features incrementally" instruction — not scaffolded empty
+ahead of need.
 
-## Quickstart (Phase 1: domain engine only)
+## Quickstart
 
-Requires Python 3.12+ and [`uv`](https://docs.astral.sh/uv/).
+Requires Python 3.12+, [`uv`](https://docs.astral.sh/uv/), and Node 20+.
+
+Postgres: either run it locally via `docker compose up -d postgres` (needs
+Docker), or use a free hosted Postgres with pgvector support (e.g.
+[Neon](https://neon.tech) or [Supabase](https://supabase.com) — both offer
+it) and set `DATABASE_URL` to its connection string. Either way, the
+`vector` extension must exist on the database (`infra/init-extensions.sql`
+does this automatically for the local/Docker path; on a hosted provider,
+run `CREATE EXTENSION IF NOT EXISTS vector;` once yourself, or use their
+dashboard toggle for it if they offer one).
 
 ```bash
-uv sync
-uv run pytest -q
+export DATABASE_URL=postgresql+asyncpg://...   # from Neon/Supabase, or the local default below
+cd apps/api && alembic upgrade head && cd ../..
+uv sync --all-packages
+uv run synapse-api                # API on :8000
+
+cd apps/web && npm install && npm run dev   # UI on :5173
+```
+
+Domain-only (no Postgres needed):
+
+```bash
+uv run pytest tests/domain -q
 uv run python -m synapse_domain.cli --scenario water_crisis --ticks 1000
+```
+
+Full test suite (needs Postgres reachable at `localhost:5432`, user/db
+`synapse`/`synapse` — see `tests/api/conftest.py`):
+
+```bash
+uv run pytest -q
 ```
 
 The CLI prints periodic metric samples and a final state hash; the same
