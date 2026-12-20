@@ -14,4 +14,7 @@ COPY packages/domain packages/domain
 COPY apps/api apps/api
 
 WORKDIR /app/apps/api
-ENTRYPOINT ["uv", "run", "--project", "/app", "python", "-m", "uvicorn", "synapse_api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Shell form (not exec-form ENTRYPOINT) so $PORT expands: docker-compose
+# doesn't set it (falls back to 8000), hosts like Render inject their own
+# at deploy time and require the process to bind to it.
+CMD uv run --project /app python -m uvicorn synapse_api.main:app --host 0.0.0.0 --port ${PORT:-8000}

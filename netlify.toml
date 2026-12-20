@@ -1,0 +1,22 @@
+# Netlify config for the frontend only (apps/web). The backend is a
+# long-running FastAPI process with a persistent WebSocket stream and a
+# background simulation loop — Netlify can't host that; see DEPLOY.md for
+# the backend (Render) half of the setup.
+[build]
+base = "apps/web"
+command = "npm install && npm run build"
+publish = "apps/web/dist"
+
+[build.environment]
+NODE_VERSION = "20"
+
+# VITE_API_BASE_URL must also be set as a site environment variable in the
+# Netlify dashboard (Site settings -> Environment variables), pointing at
+# the deployed backend's URL (e.g. https://synapse-world-api.onrender.com)
+# — it can't be committed here since it depends on where the backend ends
+# up, which Netlify can't know at build time.
+
+[[redirects]]
+from = "/*"
+to = "/index.html"
+status = 200

@@ -1,0 +1,27 @@
+# Render Blueprint for the backend (guide-scoped: Render runs an always-on
+# process with real WebSocket support, which Netlify/Vercel do not — those
+# two only host the static frontend, see DEPLOY.md). Import this repo on
+# Render as a Blueprint and it reads this file automatically.
+#
+# Secrets (DATABASE_URL, API keys) are deliberately left blank here
+# (sync: false) — fill them in on Render's dashboard after import, never
+# commit real values to this file.
+services:
+  - type: web
+    name: synapse-world-api
+    runtime: docker
+    dockerfilePath: apps/api/Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: CLAUDE_MONTHLY_USD_CAP
+        value: "0"
