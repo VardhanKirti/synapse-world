@@ -187,15 +187,42 @@ waiting on the UI:
   recall@5 comparison across recency/lexical/vector/hybrid) is not built —
   real future work, not faked with invented numbers.
 
+### Mediator/steward negotiation behaviour (2026-12-20, closes the gap below)
+
+- `Planner.negotiation_candidate(c)`: a mediator/steward with a staple
+  (food/water) they can spare — holds at least 3 and isn't themselves
+  close to needing it — scans their own settlement (deterministic id
+  order) for the first settlement-mate who has none of that staple and is
+  genuinely short on it, and proposes giving 2 units for 1 wood in return
+  (or, if the recipient holds no wood, 1 unit of whichever other staple
+  they can spare back). `Planner.offer_response(c)`: pure accept/reject
+  logic for *any* citizen holding a pending incoming offer — accepts only
+  if they actually need what's offered and can truly spare what's asked.
+  `Engine._act` wires both in: a citizen with a pending offer answers it
+  (via the existing `respond_trade` command) before doing anything else
+  that tick; a mediator/steward with no current plan tries
+  `negotiation_candidate` and, on a successful `propose_trade`, spends the
+  tick on that instead of generic labour. Both commands are applied
+  through the same `apply_command`/`HANDLERS` path as any other command
+  (origin `"citizen"`), so every precondition recheck and the
+  counteroffer cap already tested in `test_negotiation.py` still applies —
+  nothing new was added to the trust boundary.
+- 8 new tests (`test_mediator_behavior.py`): candidate construction (wood
+  ask, staple-for-staple fallback, no-candidate cases) and an end-to-end
+  multi-tick run showing a real settlement-mate receiving and using food
+  it didn't start with. 88/88 total, zero regressions (10k-tick invariant
+  check included).
+- Deliberately still simple, flagged rather than hidden: only mediators/
+  stewards initiate (regular citizens only ever respond), only food/water
+  are offered (never wood-for-wood or multi-resource bundles), there's no
+  cooldown between proposals beyond "my last offer already landed
+  somewhere" (a mediator with nothing else to do will try again next
+  tick), and counter-offers from the recipient's side are never attempted
+  by this logic (though the mechanic supports it, tested separately in
+  `test_negotiation.py`) — recipients only ever accept or reject.
+
 ### Known gaps carried forward in Phase 3
 
-- The negotiation protocol's *mechanics* exist and are tested, but nothing
-  yet decides *when* to use them: no citizen autonomously proposes a trade
-  to another citizen, and mediator/steward roles still fall back to
-  generic labour in `Planner.role_work`. Wiring "mediators broker trades
-  between citizens with surplus/deficit" is real behavioural design work
-  (who's visible to whom, what counts as a good match) deliberately left
-  for its own pass rather than bolted on quickly here.
 - Semantic memory tier (stable summarized facts, e.g. trusted trade
   partners) — not started; only the episodic tier exists so far.
 - Evidence inspector UI (surfacing `reason_summary`/`evidence_ids` per
@@ -294,9 +321,10 @@ waiting on the UI:
   adapters, budget ledger and memory retrieval are Phase 3 work by design —
   Phase 1 is deliberately AI-free so the simulation's substrate is provably
   correct before any nondeterministic input is layered on.
-- **Mediator/steward behaviours**: currently fall back to generic labour.
-  Dispute resolution and community policy proposals depend on the
-  negotiation protocol above.
+- **Mediator/steward behaviours**: now broker simple staple-for-wood (or
+  staple-for-staple) trades autonomously — see "Mediator/steward
+  negotiation behaviour" above. Dispute resolution and community policy
+  proposals are still unbuilt and depend on the negotiation protocol.
 - **Persistence**: ~~snapshots serialize to/from a Python dict today~~ —
   done in Phase 2: full Postgres schema, Alembic migrations, SKIP LOCKED
   command queue, crash-recovery catch-up replay.

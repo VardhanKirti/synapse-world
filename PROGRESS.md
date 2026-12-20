@@ -277,4 +277,35 @@ next. See `ROADMAP.md` for phase gates and `ARCHITECTURE.md` for design.
 - Mediator/steward negotiation behaviour (closes out Phase 3).
 - Frontend Phase 4 pieces (intervention drawer, trust graph, dashboards) —
   need Vardhan's browser to verify.
+
+## 2026-12-20 — Phase 3 closed out: mediator/steward negotiation behaviour
+
+**Shipped**
+
+- `Planner.negotiation_candidate()`: mediators/stewards with spare food or
+  water now autonomously propose a trade (staple for wood, or staple for
+  staple if the recipient has no wood) to the first settlement-mate who's
+  actually short on it. `Planner.offer_response()`: any citizen holding a
+  pending offer accepts or rejects it based on genuine need and ability to
+  pay — wired into `Engine._act` ahead of normal decision-making, using the
+  same `propose_trade`/`respond_trade` commands (and their existing
+  precondition rechecks/counter-offer cap) as before.
+- 8 new tests, 88/88 total, zero regressions (10k-tick invariant check
+  included in the run).
+
+**Flagged honestly, not glossed over**
+
+- Only mediators/stewards initiate; regular citizens only ever respond.
+  Only food/water are ever offered. No explicit cooldown — a mediator
+  with nothing better to do will try again next tick. Recipients never
+  counter-offer in this logic (the mechanic supports it; this behaviour
+  doesn't use it).
+- This closes Phase 3's last tracked gap. Semantic memory and the guide's
+  formal retrieval evaluation (50 labeled queries) remain unbuilt, noted
+  in ROADMAP.md, not treated as done.
+
+**Next**
+
+- Phase 4 frontend pieces (intervention drawer, trust graph, dashboards) —
+  need Vardhan's browser to verify, same as every prior UI change.
 </content>

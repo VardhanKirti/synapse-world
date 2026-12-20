@@ -162,6 +162,19 @@ class Engine:
         if c.inventory[Resource.FOOD] and c.hunger >= OPPORTUNISTIC_CONSUME:
             self._consume(c, Resource.FOOD, sink)
             return
+        if c.pending_offer is not None:
+            respond = getattr(self.planner, "offer_response", None)
+            response = respond(c) if respond is not None else None
+            if response is not None:
+                apply_command(s, "respond_trade", {"citizen_id": c.id, "response": response},
+                               sink, origin="citizen", seq=None)
+                return
+        if c.plan is None and c.role in (Role.MEDIATOR, Role.STEWARD):
+            propose = getattr(self.planner, "negotiation_candidate", None)
+            candidate = propose(c) if propose is not None else None
+            if candidate is not None and apply_command(s, "propose_trade", candidate, sink,
+                                                         origin="citizen", seq=None):
+                return
         if c.plan is not None and self._should_interrupt(c):
             sink.emit("plan_interrupted", citizen_id=c.id, purpose=c.plan.purpose)
             c.plan = None

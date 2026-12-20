@@ -232,9 +232,64 @@ class Planner:
             return self.trade_work(c, score) or self.labour(c, score)
         if c.role is Role.SCOUT:
             return self.scout_work(c, score) or self.labour(c, score)
-        # Gatherers, and mediators/stewards until disputes and policy
-        # proposals exist (phase 4), supply their settlement.
+        # Gatherers, and mediators/stewards once their negotiation
+        # candidate (below) finds nothing to broker this tick, supply
+        # their settlement same as everyone else.
         return self.labour(c, score)
+
+    # ------------------------------------------------------- negotiation
+    def offer_response(self, c: Citizen) -> str | None:
+        """Pure decision (no state mutation): how ``c`` should answer a
+        pending incoming trade offer, based only on their own need for
+        what's offered and whether they can spare what's asked for.
+        Returns ``None`` if there's nothing pending to answer."""
+        offer = c.pending_offer
+        if offer is None:
+            return None
+        need_for_give = c.hunger if offer.give is Resource.FOOD else (
+            c.thirst if offer.give is Resource.WATER else 0)
+        wants_it = c.inventory[offer.give] == 0 and need_for_give >= 250
+        need_for_want = c.hunger if offer.want is Resource.FOOD else (
+            c.thirst if offer.want is Resource.WATER else 0)
+        can_spare = c.inventory[offer.want] >= offer.want_qty and need_for_want < 450
+        return "accept" if wants_it and can_spare else "reject"
+
+    def negotiation_candidate(self, c: Citizen) -> dict | None:
+        """Mediators/stewards proactively redistribute a staple they can
+        spare to a settlement-mate who has none and needs it, asking for
+        wood in return (a near-universal commodity) or, failing that,
+        whichever staple the recipient can spare back. Deterministic: scans
+        settlement-mates in id order and proposes the first viable match."""
+        s = self.state
+        for r in (Resource.FOOD, Resource.WATER):
+            my_need = c.hunger if r is Resource.FOOD else c.thirst
+            if c.inventory[r] < 3 or my_need >= 400:
+                continue
+            for other in s.citizens:
+                if other.id == c.id or not other.alive or other.home != c.home:
+                    continue
+                if other.pending_offer is not None:
+                    continue
+                their_need = other.hunger if r is Resource.FOOD else other.thirst
+                if other.inventory[r] > 0 or their_need < 350:
+                    continue
+                want, want_qty = Resource.WOOD, 1
+                if other.inventory[want] < want_qty:
+                    alt = next(
+                        (rr for rr in (Resource.FOOD, Resource.WATER)
+                         if rr is not r and other.inventory[rr] >= 1),
+                        None,
+                    )
+                    if alt is None:
+                        continue
+                    want, want_qty = alt, 1
+                return {
+                    "from_id": c.id, "to_id": other.id,
+                    "give_resource": r.value, "give_qty": 2,
+                    "want_resource": want.value, "want_qty": want_qty,
+                    "expires_in": 10,
+                }
+        return None
 
     # ------------------------------------------------------- AI directives
     def _realize_directive(self, c: Citizen) -> Plan | str | None:
