@@ -12,12 +12,17 @@ from __future__ import annotations
 import uuid
 
 from sqlalchemy import select, text
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from synapse_domain.events import Event
 
-from ..models import Memory
+from ..models import Memory, TrustCounter
 from .embedder import Embedder
+
+# A pair is "trusted" once this many trades between them have been accepted
+# (guide §08: "local summaries of stable facts, such as trusted partners").
+TRUST_THRESHOLD = 2
 
 # Only a deliberately small subset of event kinds become memories — frequent,
 # low-signal events (every gather/eat/drink/move) would blow up both storage
@@ -59,6 +64,61 @@ def generate_memories(world_id: uuid.UUID, events: list[Event]) -> list[Memory]:
             embedding=None, source_event_seq=ev.seq,
         ))
     return out
+
+
+async def _bump_trust(session: AsyncSession, world_id: uuid.UUID, citizen_id: int, partner_id: int) -> int:
+    stmt = (
+        insert(TrustCounter)
+        .values(world_id=world_id, citizen_id=citizen_id, partner_id=partner_id, successful_trades=1)
+        .on_conflict_do_update(
+            index_elements=[TrustCounter.world_id, TrustCounter.citizen_id, TrustCounter.partner_id],
+            set_={"successful_trades": TrustCounter.successful_trades + 1},
+        )
+        .returning(TrustCounter.successful_trades)
+    )
+    return (await session.execute(stmt)).scalar_one()
+
+
+async def generate_semantic_facts(session: AsyncSession, world_id: uuid.UUID, events: list[Event]) -> int:
+    """Semantic memory tier (guide §08): "local summaries of stable facts,
+    such as trusted partners", built with a deterministic template — never
+    a paid summarization call. Each accepted trade bumps a persisted
+    per-pair counter; once a pair crosses ``TRUST_THRESHOLD`` this upserts
+    *one* standing fact per citizen (never a new row per trade), so the
+    tier stays a small set of summaries rather than growing unbounded like
+    the episodic tier. Returns how many facts were created or updated."""
+    changed = 0
+    for ev in events:
+        if ev.kind != "trade_accepted":
+            continue
+        a, b = ev.payload.get("from_id"), ev.payload.get("to_id")
+        if a is None or b is None:
+            continue
+        for citizen_id, partner_id in ((a, b), (b, a)):
+            count = await _bump_trust(session, world_id, citizen_id, partner_id)
+            if count < TRUST_THRESHOLD:
+                continue
+            rendered = f"citizen {partner_id} has become a trusted trade partner ({count} successful trades)"
+            existing = (await session.execute(
+                select(Memory).where(
+                    Memory.world_id == world_id, Memory.citizen_id == citizen_id,
+                    Memory.kind == "semantic", Memory.subject_id == partner_id,
+                )
+            )).scalar_one_or_none()
+            if existing is None:
+                session.add(Memory(
+                    world_id=world_id, citizen_id=citizen_id, tick=ev.tick, text=rendered,
+                    importance=600, embedding=None, source_event_seq=ev.seq,
+                    kind="semantic", subject_id=partner_id,
+                ))
+            else:
+                existing.text = rendered
+                existing.tick = ev.tick
+                existing.importance = min(900, 600 + 20 * (count - TRUST_THRESHOLD))
+                existing.embedding = None  # wording changed; re-embed on the next pass
+            changed += 1
+    await session.flush()
+    return changed
 
 
 async def embed_pending(session: AsyncSession, embedder: Embedder, batch_size: int = 32) -> int:

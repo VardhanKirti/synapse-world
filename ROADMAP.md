@@ -249,14 +249,33 @@ waiting on the UI:
   (Cytoscape), ECharts dashboards, branching/checkpoints, scenario
   presets UI.
 
+### Semantic memory tier (2026-12-20)
+
+- Guide §08: "Semantic: local summaries of stable facts, such as trusted
+  partners... deterministic templates first; no paid summarization loop."
+  `apps/api/synapse_api/memory/store.py`'s `generate_semantic_facts()`:
+  every `trade_accepted` event bumps a persisted per-ordered-pair
+  `trust_counters` row (new migration `ccbc59f8d53d`); once a pair crosses
+  `TRUST_THRESHOLD` (2), it upserts *one* standing fact per citizen
+  ("citizen N has become a trusted trade partner (K successful trades)")
+  rather than adding a new row every trade — `memories` gained `kind`
+  (`"episodic"`/`"semantic"`) and `subject_id` columns so a fact can be
+  found again and updated in place. Wired into `WorldRunner._tick_once`
+  right after episodic generation. Semantic facts flow through the same
+  `retrieve()`/embedding pipeline as episodic memories with no extra code.
+- 5 new tests (below-threshold no-op, fact creation for both citizens,
+  repeated trades update the same row rather than multiplying, two
+  different partners tracked independently, non-trade events ignored).
+  93/93 total, zero regressions.
+- Deliberately minimal: only trades currently feed the trust counter (no
+  other kind of "this citizen helped me" signal yet), and the fact's
+  wording is a single fixed template, not a richer graded description.
+
 ### Known gaps carried forward in Phase 3
 
-- Semantic memory tier (stable summarized facts, e.g. trusted trade
-  partners) — not started; only the episodic tier exists so far.
 - Evidence inspector UI (surfacing `reason_summary`/`evidence_ids` per
-  citizen) — not started; the data is captured (`DecisionRecord.source`
-  already distinguishes `"ai"` from `"rule"`) but there's no frontend panel
-  for it yet.
+  citizen): done — see "Evidence inspector" under Phase 4 below
+  (`DecisionRecord.reason`, shown in the Inspector panel).
 - Quota pacing uses the guide's published conservative numbers directly
   rather than deriving them from a live "verified request/token quota"
   call to each provider (guide §10's `min(configured cap, 0.8 × verified

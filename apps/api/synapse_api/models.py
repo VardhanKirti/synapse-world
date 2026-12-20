@@ -148,4 +148,26 @@ class Memory(Base):
     importance: Mapped[int] = mapped_column(Integer, default=0)
     embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIM), nullable=True)
     source_event_seq: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # "episodic" (default, one row per source event) or "semantic" (a
+    # standing fact about ``subject_id``, upserted in place rather than
+    # growing a new row every time — guide §08's "local summaries of
+    # stable facts, such as trusted partners").
+    kind: Mapped[str] = mapped_column(String(16), default="episodic")
+    subject_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TrustCounter(Base):
+    """Running count of successful trades between an ordered citizen pair,
+    the basis for the semantic "trusted partner" fact above. Persisted
+    (not kept in process memory) so it survives a runner restart and a
+    fact's wording stays consistent with the count that produced it."""
+
+    __tablename__ = "trust_counters"
+    __table_args__ = (UniqueConstraint("world_id", "citizen_id", "partner_id"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    world_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    citizen_id: Mapped[int] = mapped_column(Integer)
+    partner_id: Mapped[int] = mapped_column(Integer)
+    successful_trades: Mapped[int] = mapped_column(Integer, default=0)

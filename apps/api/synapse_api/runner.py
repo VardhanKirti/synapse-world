@@ -27,7 +27,7 @@ from .ai.gateway import build_providers
 from .ai.orchestrator import DeliberationOrchestrator
 from .config import settings
 from .memory.embedder import build_embedder
-from .memory.store import embed_pending, generate_memories
+from .memory.store import embed_pending, generate_memories, generate_semantic_facts
 
 logger = logging.getLogger("synapse.runner")
 
@@ -139,6 +139,7 @@ class WorldRunner:
             await repo.append_events(session, self.world_id, events)
             for memory in generate_memories(self.world_id, events):
                 session.add(memory)
+            await generate_semantic_facts(session, self.world_id, events)
             await embed_pending(session, build_embedder())
 
             # Correlate command_applied/command_rejected events back to the

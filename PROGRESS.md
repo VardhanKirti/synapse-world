@@ -337,4 +337,34 @@ next. See `ROADMAP.md` for phase gates and `ARCHITECTURE.md` for design.
 - Get Vardhan to confirm the new panels render and work.
 - Trust graph / dashboards, or back to semantic memory / retrieval eval,
   whichever seems more valuable next.
+
+## 2026-12-20 — Phase 3 fully closed out: semantic memory tier
+
+**Shipped**
+
+- `generate_semantic_facts()`: every accepted trade bumps a persisted
+  per-pair trust counter; once a pair crosses a threshold (2), each
+  citizen gets one standing "trusted trade partner" fact that's updated
+  in place on further trades rather than duplicated. New migration adds
+  `trust_counters` and `memories.kind`/`subject_id`. Flows through the
+  existing retrieval/embedding pipeline unchanged.
+- 5 new tests, 93/93 total, zero regressions.
+
+**Flagged honestly, not glossed over**
+
+- Only trades feed trust right now; the wording is one fixed template,
+  not graded by relationship strength.
+- The guide's formal retrieval evaluation (50 labeled queries, recall@5
+  across recency/lexical/vector/hybrid) is still not built — this is the
+  memory tiers, not that evaluation.
+- This was the last tracked Phase 3 gap. Phase 3 (AI decisions, budget,
+  episodic + semantic memory, negotiation mechanics and behaviour) is now
+  complete and tested end to end (93 tests), modulo real-provider/
+  embedder calls still being unverified live (sandbox network limits).
+
+**Next**
+
+- Phase 4: trust graph / ECharts dashboards / branching-checkpoints, or
+  the retrieval evaluation harness — whichever seems more valuable next.
+- Get Vardhan to confirm the events feed + intervention drawer render.
 </content>
