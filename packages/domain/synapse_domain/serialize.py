@@ -12,6 +12,7 @@ from .model import (
     DecisionRecord,
     Directive,
     Environment,
+    Offer,
     Plan,
     Resource,
     Role,
@@ -58,6 +59,32 @@ def _undirective(d: dict[str, Any] | None) -> Directive | None:
         reason_summary=d["reason_summary"],
         evidence_ids=list(d["evidence_ids"]),
         expires_tick=d["expires_tick"],
+    )
+
+
+def _offer(o: Offer | None) -> dict[str, Any] | None:
+    if o is None:
+        return None
+    return {
+        "from_id": o.from_id,
+        "to_id": o.to_id,
+        "give": o.give.value,
+        "give_qty": o.give_qty,
+        "want": o.want.value,
+        "want_qty": o.want_qty,
+        "counter_count": o.counter_count,
+        "expires_tick": o.expires_tick,
+    }
+
+
+def _unoffer(o: dict[str, Any] | None) -> Offer | None:
+    if o is None:
+        return None
+    return Offer(
+        from_id=o["from_id"], to_id=o["to_id"],
+        give=Resource(o["give"]), give_qty=o["give_qty"],
+        want=Resource(o["want"]), want_qty=o["want_qty"],
+        counter_count=o["counter_count"], expires_tick=o["expires_tick"],
     )
 
 
@@ -157,6 +184,7 @@ def to_dict(state: WorldState) -> dict[str, Any]:
                 "plan": _plan(c.plan),
                 "failures": c.failures,
                 "directive": _directive(c.directive),
+                "pending_offer": _offer(c.pending_offer),
                 "decision": None
                 if c.decision is None
                 else {
@@ -208,6 +236,7 @@ def from_dict(d: dict[str, Any]) -> WorldState:
                 plan=_unplan(c["plan"]),
                 failures=c["failures"],
                 directive=_undirective(c.get("directive")),
+                pending_offer=_unoffer(c.get("pending_offer")),
                 decision=None
                 if c["decision"] is None
                 else DecisionRecord(

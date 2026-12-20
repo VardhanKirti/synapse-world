@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from .events import EventSink
-from .model import RESOURCE_TERRAIN, RESOURCES, Action, Directive, Resource, Terrain, WorldState
+from .model import RESOURCE_TERRAIN, RESOURCES, Action, Directive, Offer, Resource, Terrain, WorldState
 
 
 class CommandRejected(ValueError):
@@ -35,10 +35,18 @@ def _int(params: dict, key: str, lo: int, hi: int) -> int:
 
 
 def _resource(params: dict) -> Resource:
+    return _resource_at(params, "resource")
+
+
+def _resource_at(params: dict, key: str) -> Resource:
     try:
-        return Resource(params.get("resource"))
+        return Resource(params.get(key))
     except ValueError as exc:
-        raise CommandRejected("resource must be one of food, water, wood") from exc
+        raise CommandRejected(f"{key} must be one of food, water, wood") from exc
+
+
+def _citizen_id(state: WorldState, params: dict, key: str) -> int:
+    return _int(params, key, 0, len(state.citizens) - 1)
 
 
 def _settlement(state: WorldState, params: dict) -> int:
@@ -181,6 +189,96 @@ def _ai_directive(state: WorldState, p: dict, sink: EventSink) -> None:
     sink.emit("directive_issued", citizen_id=cid, action=action.value, reason_summary=reason_summary)
 
 
+MAX_COUNTEROFFERS = 2  # guide §06 "Limit to two counteroffers"
+
+
+def _propose_trade(state: WorldState, p: dict, sink: EventSink) -> None:
+    """Citizen-to-citizen barter offer (guide §06 "Negotiation protocol").
+    Only ever one pending offer per recipient at a time — simple, and it's
+    what keeps acceptance/rejection/counter unambiguous."""
+    _only(p, {"from_id", "to_id", "give_resource", "give_qty", "want_resource", "want_qty", "expires_in"})
+    from_id = _citizen_id(state, p, "from_id")
+    to_id = _citizen_id(state, p, "to_id")
+    if from_id == to_id:
+        raise CommandRejected("a citizen cannot trade with themselves")
+    proposer, recipient = state.citizens[from_id], state.citizens[to_id]
+    if not proposer.alive or not recipient.alive:
+        raise CommandRejected("both citizens must be alive")
+    if recipient.pending_offer is not None:
+        raise CommandRejected("recipient already has a pending offer")
+    give = _resource_at(p, "give_resource")
+    give_qty = _int(p, "give_qty", 1, state.env.inventory_capacity)
+    want = _resource_at(p, "want_resource")
+    want_qty = _int(p, "want_qty", 1, state.env.inventory_capacity)
+    if proposer.inventory[give] < give_qty:
+        raise CommandRejected("proposer does not have enough of the offered resource")
+    expires_in = _int(p, "expires_in", 1, 20) if "expires_in" in p else 10
+    recipient.pending_offer = Offer(
+        from_id=from_id, to_id=to_id, give=give, give_qty=give_qty, want=want, want_qty=want_qty,
+        counter_count=0, expires_tick=state.tick + expires_in,
+    )
+    sink.emit("trade_offered", from_id=from_id, to_id=to_id, give=give.value, give_qty=give_qty,
+              want=want.value, want_qty=want_qty)
+
+
+def _respond_trade(state: WorldState, p: dict, sink: EventSink) -> None:
+    _only(p, {
+        "citizen_id", "response",
+        "counter_give_resource", "counter_give_qty", "counter_want_resource", "counter_want_qty",
+    })
+    cid = _citizen_id(state, p, "citizen_id")
+    c = state.citizens[cid]
+    offer = c.pending_offer
+    if offer is None:
+        raise CommandRejected("no pending offer for this citizen")
+    if state.tick > offer.expires_tick:
+        c.pending_offer = None
+        raise CommandRejected("offer has expired")
+    response = p.get("response")
+    if response == "reject":
+        c.pending_offer = None
+        sink.emit("trade_rejected", from_id=offer.from_id, to_id=offer.to_id)
+        return
+    if response == "accept":
+        proposer = state.citizens[offer.from_id]
+        # Recheck preconditions: either side's inventory may have changed
+        # since the offer was made (same pattern as ai_directive).
+        if proposer.inventory[offer.give] < offer.give_qty or c.inventory[offer.want] < offer.want_qty:
+            c.pending_offer = None
+            raise CommandRejected("preconditions no longer hold; trade not applied")
+        proposer.inventory[offer.give] -= offer.give_qty
+        c.inventory[offer.give] += offer.give_qty
+        c.inventory[offer.want] -= offer.want_qty
+        proposer.inventory[offer.want] += offer.want_qty
+        c.pending_offer = None
+        sink.emit("trade_accepted", from_id=offer.from_id, to_id=offer.to_id,
+                  give=offer.give.value, give_qty=offer.give_qty, want=offer.want.value, want_qty=offer.want_qty)
+        return
+    if response == "counter":
+        if offer.counter_count >= MAX_COUNTEROFFERS:
+            c.pending_offer = None
+            raise CommandRejected("counteroffer limit reached")
+        counter_give = _resource_at(p, "counter_give_resource")
+        counter_give_qty = _int(p, "counter_give_qty", 1, state.env.inventory_capacity)
+        counter_want = _resource_at(p, "counter_want_resource")
+        counter_want_qty = _int(p, "counter_want_qty", 1, state.env.inventory_capacity)
+        if c.inventory[counter_give] < counter_give_qty:
+            c.pending_offer = None
+            raise CommandRejected("counter-offerer does not have enough of the offered resource")
+        if state.citizens[offer.from_id].pending_offer is not None:
+            c.pending_offer = None
+            raise CommandRejected("original proposer already has a different pending offer")
+        state.citizens[offer.from_id].pending_offer = Offer(
+            from_id=cid, to_id=offer.from_id, give=counter_give, give_qty=counter_give_qty,
+            want=counter_want, want_qty=counter_want_qty,
+            counter_count=offer.counter_count + 1, expires_tick=offer.expires_tick,
+        )
+        c.pending_offer = None
+        sink.emit("trade_countered", from_id=cid, to_id=offer.from_id, counter_count=offer.counter_count + 1)
+        return
+    raise CommandRejected("response must be one of accept, reject, counter")
+
+
 HANDLERS: dict[str, Callable[[WorldState, dict, EventSink], None]] = {
     "set_regeneration": _set_regeneration,
     "set_trade_friction": _set_trade_friction,
@@ -188,6 +286,8 @@ HANDLERS: dict[str, Callable[[WorldState, dict, EventSink], None]] = {
     "adjust_storage": _adjust_storage,
     "set_policy": _set_policy,
     "ai_directive": _ai_directive,
+    "propose_trade": _propose_trade,
+    "respond_trade": _respond_trade,
 }
 
 

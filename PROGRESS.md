@@ -200,4 +200,27 @@ next. See `ROADMAP.md` for phase gates and `ARCHITECTURE.md` for design.
 
 - Negotiation protocol, mediator/steward behaviours.
 - Then Phase 4 (UI intervention drawer, trust graph, benchmarks).
+
+## 2026-12-20 — Phase 3 continued: negotiation protocol
+
+**Shipped**
+
+- Citizen-to-citizen barter: `Offer` model, `propose_trade`/`respond_trade`
+  domain commands (accept/reject/counter), atomic swap with preconditions
+  rechecked at accept time, counteroffers capped at two rounds, offers
+  expire by tick. 7 new tests, 73/73 total, zero regressions.
+
+**Flagged honestly, not glossed over**
+
+- The protocol mechanics are real and tested, but no citizen behavior uses
+  them yet — nothing decides who should propose a trade to whom. Mediator/
+  steward roles still fall back to generic labour. That's genuine
+  behavioural design work, not a quick follow-up, so it's tracked
+  separately in ROADMAP.md rather than rushed.
+
+**Next**
+
+- Decide how mediators/stewards actually use the negotiation protocol
+  (surplus/deficit matching between citizens).
+- Phase 4 (UI intervention drawer, trust graph, benchmarks).
 </content>

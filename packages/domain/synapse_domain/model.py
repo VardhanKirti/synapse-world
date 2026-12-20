@@ -167,6 +167,23 @@ class Directive:
 
 
 @dataclass(slots=True)
+class Offer:
+    """A pending citizen-to-citizen barter proposal (guide §06 "Negotiation
+    protocol"). Stored only on the current recipient (``to_id``); accepting,
+    rejecting or countering it is a one-shot, atomic transition — never a
+    partial trade."""
+
+    from_id: int
+    to_id: int
+    give: Resource
+    give_qty: int
+    want: Resource
+    want_qty: int
+    counter_count: int
+    expires_tick: int
+
+
+@dataclass(slots=True)
 class Citizen:
     id: int
     name: str
@@ -187,6 +204,7 @@ class Citizen:
     decision: DecisionRecord | None = None
     failures: int = 0  # consecutive failed plans (novelty trigger later)
     directive: Directive | None = None
+    pending_offer: Offer | None = None
 
     def carried(self) -> int:
         return sum(self.inventory[r] for r in RESOURCES)

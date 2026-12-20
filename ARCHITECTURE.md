@@ -259,6 +259,27 @@ context, and `evidence_ids` records exactly which memories informed a
 decision (for later audit, not as proof the model "really" reasoned about
 them — guide §07's acceptance note applies here too).
 
+## Negotiation protocol
+
+`Offer` (guide §06) lives entirely in the domain layer, same as every other
+piece of state — no AI involvement by default. `propose_trade` creates it
+on the *recipient's* `pending_offer`; `respond_trade` is the only thing
+that reads or clears it, so there is never more than one offer in flight
+per citizen to reason about. Accept re-validates both inventories at the
+moment of acceptance (not at proposal time) and applies the swap
+atomically — either both transfers happen or neither does. Counter flips
+`from_id`/`to_id` and increments `counter_count`, capped at two rounds per
+the guide ("Limit to two counteroffers"); an offer past its `expires_tick`
+can no longer be accepted or countered, only implicitly dropped the next
+time anyone tries to act on it.
+
+What's deliberately *not* here yet: nothing decides which citizens should
+negotiate with each other or when. The guide's "rare disagreements may
+request a single LLM proposal" implies this protocol is meant to be driven
+by citizen behavior (mediators brokering surplus/deficit trades, AI
+stepping in only when local rules can't resolve something) — that
+decision logic is future work, tracked in ROADMAP.md.
+
 ## Why a modular monolith (ADR-0001)
 
 See `docs/adr/0001-modular-monolith.md`. Summary: one world runner process

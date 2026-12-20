@@ -72,6 +72,14 @@ local policy distillation, 100–500 citizen stress mode, advanced diffusion.
       `DecisionRequest`, so a provider actually sees relevant past context,
       not just current needs). 6 more tests (generation, embedding,
       retrieval ranking, fallback, citizen-scoping) — 66/66 total.
+- [x] `synapse_domain`: negotiation protocol (guide §06) — `Offer`
+      (from/to citizen, give/want resource+quantity, counter count, expiry
+      tick), `propose_trade` and `respond_trade` commands. Accept is
+      atomic (barter happens or it doesn't, never partial) and rechecks
+      both citizens' inventories at accept time, not just proposal time
+      (same "recheck current preconditions" pattern as `ai_directive`);
+      counter is capped at two rounds and flips proposer/recipient; offers
+      expire by tick. 7 new tests — 73/73 total.
 
 ### What's verified vs. not, plainly
 
@@ -116,8 +124,13 @@ local policy distillation, 100–500 citizen stress mode, advanced diffusion.
 
 ### Known gaps carried forward in Phase 3
 
-- Negotiation protocol (offer/accept/reject/counter) and mediator/steward
-  behaviours — not started; citizens still fall back to generic labour.
+- The negotiation protocol's *mechanics* exist and are tested, but nothing
+  yet decides *when* to use them: no citizen autonomously proposes a trade
+  to another citizen, and mediator/steward roles still fall back to
+  generic labour in `Planner.role_work`. Wiring "mediators broker trades
+  between citizens with surplus/deficit" is real behavioural design work
+  (who's visible to whom, what counts as a good match) deliberately left
+  for its own pass rather than bolted on quickly here.
 - Semantic memory tier (stable summarized facts, e.g. trusted trade
   partners) — not started; only the episodic tier exists so far.
 - Evidence inspector UI (surfacing `reason_summary`/`evidence_ids` per
