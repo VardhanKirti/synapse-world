@@ -13,6 +13,15 @@ class Settings(BaseSettings):
     snapshot_every_ticks: int = 100
     cors_origins: list[str] = ["http://localhost:5173"]
 
+    # Automatic data retention (retention.py), run every time a snapshot is
+    # taken. Tick-scoped, not wall-clock — see retention.py's module
+    # docstring for why this never risks crash-recovery correctness.
+    snapshot_retention_count: int = 3  # keep this many most-recent snapshots
+    event_retention_ticks: int = 500  # routine events (gather/move/ate/...)
+    notable_event_retention_ticks: int = 5000  # deaths/trades/directives/...
+    memory_retention_ticks: int = 3000  # episodic only; semantic never pruned
+    memory_importance_floor: int = 400  # below this *and* past the window above
+
     # AI gateway (Phase 3). Each provider stays disabled until its key is set;
     # Claude additionally stays disabled until a monthly cap above zero is set
     # (guide §09 "Claude ... Disabled by default until a dollar budget is

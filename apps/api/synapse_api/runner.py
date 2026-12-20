@@ -28,6 +28,7 @@ from .ai.orchestrator import DeliberationOrchestrator
 from .config import settings
 from .memory.embedder import build_embedder
 from .memory.store import embed_pending, generate_memories, generate_semantic_facts
+from .retention import prune_world
 
 logger = logging.getLogger("synapse.runner")
 
@@ -160,6 +161,10 @@ class WorldRunner:
                 snap_dict = to_dict(state)
                 await repo.save_snapshot(session, self.world_id, state.tick, state.next_seq - 1, snap_dict, state_hash(state))
                 await repo.upsert_citizens(session, self.world_id, state.tick, snap_dict["citizens"])
+                # Pruning right after a fresh snapshot (not every tick) keeps
+                # it cheap and ties it to the one moment old snapshots/
+                # commands actually become safe to discard (retention.py).
+                await prune_world(session, self.world_id, state.tick)
             await session.commit()
 
         # Scheduling deliberation after the session commits (not inside it)

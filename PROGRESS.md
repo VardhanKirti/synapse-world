@@ -367,4 +367,36 @@ next. See `ROADMAP.md` for phase gates and `ARCHITECTURE.md` for design.
 - Phase 4: trust graph / ECharts dashboards / branching-checkpoints, or
   the retrieval evaluation harness — whichever seems more valuable next.
 - Get Vardhan to confirm the events feed + intervention drawer render.
+
+## 2026-12-20 — Automatic data retention (storage cleanup)
+
+**Shipped**
+
+- `retention.py`'s `prune_world()`, run every time a snapshot is taken:
+  keeps only the newest N snapshots, commands already resolved before the
+  oldest kept snapshot, routine events past a short window / "civilization
+  impact" events (deaths, trades, AI directives) past a much longer one,
+  and low-importance episodic memories past their own window — semantic
+  "trusted partner" facts are never pruned. All windows configurable via
+  env vars (see `.env.example`), tick-scoped not wall-clock.
+- 6 new tests, including one that runs a real world with tiny retention
+  windows so pruning genuinely fires multiple times, then restarts the
+  runner and confirms it still resumes correctly. 99/99 total.
+
+**Flagged honestly, not glossed over**
+
+- This forecloses a "branch from an arbitrary historical checkpoint"
+  feature (old snapshots won't exist) — not built yet, so nothing lost
+  today, but a real constraint on that future Phase 4 piece.
+- Defaults are conservative guesses (e.g. 500 ticks ~ 4 minutes of
+  routine-event history at the default tick rate) — tune via env vars
+  once there's a sense of how fast Vardhan's Supabase project actually
+  fills up.
+
+**Next**
+
+- Phase 4: trust graph / ECharts dashboards / branching-checkpoints, or
+  the retrieval evaluation harness.
+- Get Vardhan to confirm the events feed + intervention drawer render,
+  and set up Render/Netlify for the live deployment he asked for.
 </content>

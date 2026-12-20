@@ -17,6 +17,58 @@ Update it at the end of every phase; do not let it drift from reality.
 Stretch (P3, only after P0–P2 acceptance): local LLM via Ollama, learned
 local policy distillation, 100–500 citizen stress mode, advanced diffusion.
 
+## Automatic data retention (2026-12-20, pulled forward from Phase 5's storage concerns)
+
+Vardhan's hosted Supabase Postgres is a free-tier project with a storage
+cap, and a long-running world accumulates events/snapshots/memories
+indefinitely — so this was built now rather than deferred to Phase 5.
+
+- `apps/api/synapse_api/retention.py`: `prune_world()` deletes rows past
+  configurable, **tick-scoped** (not wall-clock) retention windows,
+  called once every time a snapshot is taken (`WorldRunner._tick_once`,
+  same transaction as the snapshot — not a separate schedule to reason
+  about). New settings (all optional, see `.env.example`):
+  `SNAPSHOT_RETENTION_COUNT` (default 3), `EVENT_RETENTION_TICKS` (500),
+  `NOTABLE_EVENT_RETENTION_TICKS` (5000), `MEMORY_RETENTION_TICKS`
+  (3000), `MEMORY_IMPORTANCE_FLOOR` (400).
+- What's kept vs pruned:
+  - **Snapshots**: only the newest `SNAPSHOT_RETENTION_COUNT` per world.
+    Safe because `WorldRunner.start()` only ever loads the single
+    *latest* snapshot on restart (see `runner.py`'s `_catch_up`) — this
+    setting is a safety margin, not a correctness requirement.
+  - **Commands**: only already-*applied*/rejected ones (a still-queued
+    command has no `tick` yet and is never touched) older than the
+    oldest snapshot still kept — exactly the cutoff catch-up can never
+    need to replay past.
+  - **Events**: two tiers. Routine per-tick noise (gather/move/ate/plan_
+    started/...) past `EVENT_RETENTION_TICKS`; "civilization impact"
+    events (`citizen_died`, `plan_failed`, every trade-negotiation stage,
+    `directive_issued`, `command_applied`/`rejected` — same set as
+    `apps/web`'s own event-feed filter) get the much longer
+    `NOTABLE_EVENT_RETENTION_TICKS` instead of being deleted immediately.
+    Events are pure history/audit (`GET /worlds/{id}/events`) — never
+    read by crash recovery — so this only bounds how far back that
+    endpoint can see, never correctness.
+  - **Memories**: guide §08's own instruction ("delete or archive
+    low-importance memories after configurable retention"), now actually
+    implemented — episodic memories past `MEMORY_RETENTION_TICKS` **and**
+    below `MEMORY_IMPORTANCE_FLOOR` are pruned; a `citizen_died` memory
+    (importance 1000) effectively never qualifies. Semantic facts
+    ("trusted partner") are never pruned by this job — there are only a
+    handful per citizen and they're meant as standing knowledge.
+- 6 new tests: each table's pruning logic in isolation, idempotency (a
+  second pass with nothing new to prune deletes 0 rows), and — the
+  guide's actual acceptance bar — an end-to-end test that runs a world
+  with deliberately tiny retention windows so pruning *genuinely fires
+  several times*, then kills and restarts the runner and confirms it
+  resumes correctly, proving pruning never breaks the restart/replay
+  guarantee from Phase 2. 99/99 total, zero regressions.
+- Known limitation, flagged rather than hidden: this forecloses a
+  "branch from an arbitrary historical checkpoint" feature, since old
+  snapshots won't exist to branch from — that feature isn't built yet
+  (still listed under Phase 4's untouched UI pieces), so nothing is
+  actually lost today, but it's a real constraint on that future work.
+
 ## Phase 4 (started early) — benchmark harness (2026-12-20)
 
 Pulled one Phase 4 deliverable forward since it's backend-only and directly
