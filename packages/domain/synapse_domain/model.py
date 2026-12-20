@@ -138,14 +138,18 @@ class Plan:
 
 @dataclass(slots=True)
 class DecisionRecord:
-    """Explanation of the most recent local-policy decision (inspector)."""
+    """Explanation of the most recent decision (inspector). ``reason`` is
+    only populated when ``source == "ai"`` — the provider's own
+    ``reason_summary``, carried through as explanation, not proof of actual
+    reasoning (guide §07 "Acceptance")."""
 
     tick: int
-    source: str  # "rule" for now; "ai", "cached", "replayed" later
+    source: str  # "rule", "ai", "random" ...; "cached"/"replayed" later
     action: str
     purpose: str
     score: int
     alternatives: list[tuple[str, int]]
+    reason: str = ""
 
 
 @dataclass(slots=True)

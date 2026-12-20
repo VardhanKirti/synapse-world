@@ -89,6 +89,8 @@ def test_ai_directive_is_queued_and_consumed_by_next_decision():
     assert c.directive is None  # one-shot: cleared whether or not it was realized
     assert c.decision is not None
     assert c.decision.source in ("ai", "rule")  # "ai" if realized, else fell back cleanly
+    if c.decision.source == "ai":
+        assert c.decision.reason == "exhausted"  # provider's reason_summary carried through
 
 
 def test_ai_directive_expires_silently_if_stale():

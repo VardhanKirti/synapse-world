@@ -194,6 +194,7 @@ def to_dict(state: WorldState) -> dict[str, Any]:
                     "purpose": c.decision.purpose,
                     "score": c.decision.score,
                     "alternatives": [list(a) for a in c.decision.alternatives],
+                    "reason": c.decision.reason,
                 },
             }
             for c in state.citizens
@@ -246,6 +247,7 @@ def from_dict(d: dict[str, Any]) -> WorldState:
                     purpose=c["decision"]["purpose"],
                     score=c["decision"]["score"],
                     alternatives=[tuple(a) for a in c["decision"]["alternatives"]],
+                    reason=c["decision"].get("reason", ""),
                 ),
             )
             for c in d["citizens"]

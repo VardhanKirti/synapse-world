@@ -43,6 +43,14 @@ waiting on the UI:
       cherry-picked or invented number.
 - [x] 3 new tests (manifest/metrics shape, N/A cooperation rate with zero
       resolved trades, determinism) — 78/78 total.
+- [x] Evidence inspector (guide §07, previously a named gap): `DecisionRecord`
+      now carries `reason` (the AI provider's own `reason_summary`, only
+      populated when `source == "ai"`), serialized through snapshots.
+      `apps/web`'s citizen Inspector panel shows it when a citizen's last
+      decision came from AI. `tsc -b`/`vite build`/`oxlint` all clean — not
+      yet visually confirmed in a browser (same caveat as every frontend
+      change; needs Vardhan's machine, and in practice needs a real AI
+      directive to actually fire to see it populated).
 
 ### What's verified vs. not, plainly
 

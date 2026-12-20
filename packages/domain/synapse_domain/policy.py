@@ -277,12 +277,13 @@ class Planner:
     # ------------------------------------------------------------ decision
     def decide(self, c: Citizen) -> Plan | str | None:
         s = self.state
+        pending_reason = c.directive.reason_summary if c.directive is not None else ""
         directive_plan = self._realize_directive(c)
         if directive_plan is not None:
             action = directive_plan if isinstance(directive_plan, str) else directive_plan.action.value
             c.decision = DecisionRecord(
                 tick=s.tick, source="ai", action=action, purpose="ai_directive",
-                score=DIRECTIVE_SCORE, alternatives=[],
+                score=DIRECTIVE_SCORE, alternatives=[], reason=pending_reason,
             )
             return directive_plan
         bias = (c.traits.caution - 50) * 2  # cautious citizens act on needs earlier

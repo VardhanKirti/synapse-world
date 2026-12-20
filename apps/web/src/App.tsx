@@ -44,6 +44,22 @@ function Inspector() {
       {selected && (
         <div style={{ marginTop: 12, fontSize: 13, color: hex(colors.ink) }}>
           <div>Action: {selected.action ?? "idle"}</div>
+          {selected.decision?.source === "ai" && (
+            <div
+              style={{
+                marginTop: 8,
+                padding: 8,
+                background: hex(colors.panel),
+                border: `1px solid ${hex(colors.panelBorder)}`,
+                borderRadius: 4,
+              }}
+            >
+              <div style={{ fontSize: 11, textTransform: "uppercase", color: hex(colors.inkMuted), marginBottom: 4 }}>
+                AI decision
+              </div>
+              <div>{selected.decision.reason || "(no reason given)"}</div>
+            </div>
+          )}
         </div>
       )}
     </aside>

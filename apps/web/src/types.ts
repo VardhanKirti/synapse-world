@@ -29,7 +29,7 @@ export interface CitizenDTO {
   thirst: number;
   energy: number;
   credits: number;
-  decision: { action: string; purpose: string; score: number } | null;
+  decision: { action: string; purpose: string; score: number; source: string; reason: string } | null;
 }
 
 export interface SettlementDTO {
