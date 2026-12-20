@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from .events import EventSink
-from .model import RESOURCE_TERRAIN, RESOURCES, Resource, Terrain, WorldState
+from .model import RESOURCE_TERRAIN, RESOURCES, Action, Directive, Resource, Terrain, WorldState
 
 
 class CommandRejected(ValueError):
@@ -144,12 +144,50 @@ def _set_policy(state: WorldState, p: dict, sink: EventSink) -> None:
     sink.emit("policy_changed", settlement_id=sid, key=key, before=before, after=value)
 
 
+def _ai_directive(state: WorldState, p: dict, sink: EventSink) -> None:
+    """Queue a validated AI proposal for one citizen's next decision.
+
+    This is the only path by which AI-provider output can affect the world:
+    it is validated exactly like any other command, and the planner
+    rechecks legality again before acting on it (see policy.Planner).
+    """
+    _only(p, {
+        "citizen_id", "action", "resource", "target_id", "quantity",
+        "reason_summary", "evidence_ids", "expires_in",
+    })
+    cid = _int(p, "citizen_id", 0, len(state.citizens) - 1)
+    c = state.citizens[cid]
+    if not c.alive:
+        raise CommandRejected("citizen is not alive")
+    try:
+        action = Action(p.get("action"))
+    except ValueError as exc:
+        raise CommandRejected("action must be one of the citizen action enum values") from exc
+    resource = _resource(p) if p.get("resource") is not None else None
+    target_id = _int(p, "target_id", 0, max(0, len(state.map.terrain) - 1)) if p.get("target_id") is not None else None
+    quantity = _int(p, "quantity", 0, 20) if "quantity" in p else 0
+    reason_summary = p.get("reason_summary", "")
+    if not isinstance(reason_summary, str) or len(reason_summary) > 160:
+        raise CommandRejected("reason_summary must be a string of at most 160 characters")
+    evidence_ids = p.get("evidence_ids", [])
+    if not isinstance(evidence_ids, list) or not all(isinstance(e, str) for e in evidence_ids):
+        raise CommandRejected("evidence_ids must be a list of strings")
+    expires_in = _int(p, "expires_in", 1, 20) if "expires_in" in p else 5
+    c.directive = Directive(
+        action=action, resource=resource, target_id=target_id, quantity=quantity,
+        reason_summary=reason_summary, evidence_ids=list(evidence_ids),
+        expires_tick=state.tick + expires_in,
+    )
+    sink.emit("directive_issued", citizen_id=cid, action=action.value, reason_summary=reason_summary)
+
+
 HANDLERS: dict[str, Callable[[WorldState, dict, EventSink], None]] = {
     "set_regeneration": _set_regeneration,
     "set_trade_friction": _set_trade_friction,
     "spawn_deposit": _spawn_deposit,
     "adjust_storage": _adjust_storage,
     "set_policy": _set_policy,
+    "ai_directive": _ai_directive,
 }
 
 

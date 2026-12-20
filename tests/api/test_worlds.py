@@ -61,8 +61,11 @@ async def test_metrics_endpoint(client):
     assert body["survival_pct"] == 100.0
 
 
-async def test_budget_stub_lists_all_providers(client):
+async def test_budget_lists_all_providers_and_disabled_by_default(client):
     r = await client.get("/budget")
     assert r.status_code == 200
     providers = {p["provider"] for p in r.json()["providers"]}
-    assert providers == {"groq-20b", "groq-120b", "gemini-flash", "claude"}
+    assert providers == {"groq_primary", "groq_secondary", "gemini", "claude"}
+    # No provider keys are set in the test environment, so every provider
+    # must report disabled (never fabricate availability).
+    assert all(p["enabled"] is False for p in r.json()["providers"])

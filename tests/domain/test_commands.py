@@ -48,3 +48,61 @@ def test_engine_step_sorts_commands_by_sequence_not_arrival_order():
     ]
     engine.step(cmds)
     assert engine.state.env.trade_friction_pct == 50  # seq 2 applied last, wins
+
+
+def test_ai_directive_rejects_illegal_action():
+    engine = new_engine()
+    sink = EventSink(engine.state)
+    ok = apply_command(
+        engine.state, "ai_directive",
+        {"citizen_id": 0, "action": "fly", "expires_in": 5}, sink, "ai", 1,
+    )
+    assert ok is False
+
+
+def test_ai_directive_rejects_dead_citizen():
+    engine = new_engine()
+    engine.state.citizens[0].alive = False
+    sink = EventSink(engine.state)
+    ok = apply_command(
+        engine.state, "ai_directive",
+        {"citizen_id": 0, "action": "rest", "expires_in": 5}, sink, "ai", 1,
+    )
+    assert ok is False
+
+
+def test_ai_directive_is_queued_and_consumed_by_next_decision():
+    engine = new_engine()
+    sink = EventSink(engine.state)
+    ok = apply_command(
+        engine.state, "ai_directive",
+        {"citizen_id": 0, "action": "rest", "reason_summary": "exhausted", "expires_in": 5},
+        sink, "ai", 1,
+    )
+    assert ok is True
+    c = engine.state.citizens[0]
+    assert c.directive is not None
+    assert c.directive.action.value == "rest"
+
+    engine.step([])  # a bare tick (no commands) still consumes the pending directive
+
+    assert c.directive is None  # one-shot: cleared whether or not it was realized
+    assert c.decision is not None
+    assert c.decision.source in ("ai", "rule")  # "ai" if realized, else fell back cleanly
+
+
+def test_ai_directive_expires_silently_if_stale():
+    engine = new_engine()
+    sink = EventSink(engine.state)
+    apply_command(
+        engine.state, "ai_directive",
+        {"citizen_id": 0, "action": "rest", "expires_in": 1}, sink, "ai", 1,
+    )
+    engine.state.tick += 5  # simulate the directive going stale before it's ever read
+    from synapse_domain.pathfinding import PathCache
+    from synapse_domain.policy import Planner
+
+    planner = Planner(engine.state, PathCache())
+    result = planner.decide(engine.state.citizens[0])
+    assert engine.state.citizens[0].directive is None
+    assert result is None or engine.state.citizens[0].decision.source != "ai"

@@ -22,6 +22,8 @@ from .model import (
     Role,
     WorldState,
 )
+
+DIRECTIVE_SCORE = 2 * SCALE + 1  # outranks every local candidate, including forced rest
 from .pathfinding import PathCache, path_cache_route
 
 URGENT = 750
@@ -234,9 +236,55 @@ class Planner:
         # proposals exist (phase 4), supply their settlement.
         return self.labour(c, score)
 
+    # ------------------------------------------------------- AI directives
+    def _realize_directive(self, c: Citizen) -> Plan | str | None:
+        """Consume a pending AI directive, rechecking it is still legal.
+
+        One-shot: the directive is cleared whether or not it could be
+        realized, so a stale or now-illegal proposal silently falls back to
+        the local policy on the very next call rather than retrying forever.
+        """
+        d = c.directive
+        if d is None:
+            return None
+        s = self.state
+        c.directive = None
+        if s.tick > d.expires_tick:
+            return None
+        plan: Plan | str | None = None
+        if d.action is Action.EAT and c.inventory[Resource.FOOD] > 0:
+            plan = "eat"
+        elif d.action is Action.DRINK and c.inventory[Resource.WATER] > 0:
+            plan = "drink"
+        elif d.action is Action.REST:
+            plan = self.rest(c, "ai_directive", DIRECTIVE_SCORE)
+        elif d.action is Action.GATHER and d.resource is not None:
+            plan = self.harvest(c, d.resource, max(1, d.quantity) if d.quantity else 4,
+                                 "ai_directive", DIRECTIVE_SCORE)
+        elif d.action in (Action.SELL, Action.BUY, Action.WITHDRAW, Action.REPAIR):
+            sid = d.target_id
+            if sid is not None and 0 <= sid < len(s.settlements):
+                plan = self.at_settlement(c, d.action, sid, d.resource, max(0, d.quantity),
+                                           "ai_directive", DIRECTIVE_SCORE)
+        elif d.action is Action.EXPLORE and d.target_id is not None:
+            tile = d.target_id
+            if 0 <= tile < len(s.map.terrain) and s.map.walkable(tile):
+                path = self.route(c, tile)
+                if path is not None:
+                    plan = Plan(Action.EXPLORE, "ai_directive", DIRECTIVE_SCORE, tile, path)
+        return plan
+
     # ------------------------------------------------------------ decision
     def decide(self, c: Citizen) -> Plan | str | None:
         s = self.state
+        directive_plan = self._realize_directive(c)
+        if directive_plan is not None:
+            action = directive_plan if isinstance(directive_plan, str) else directive_plan.action.value
+            c.decision = DecisionRecord(
+                tick=s.tick, source="ai", action=action, purpose="ai_directive",
+                score=DIRECTIVE_SCORE, alternatives=[],
+            )
+            return directive_plan
         bias = (c.traits.caution - 50) * 2  # cautious citizens act on needs earlier
         cands: list[Candidate] = []
         food, water = c.inventory[Resource.FOOD], c.inventory[Resource.WATER]

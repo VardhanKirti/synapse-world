@@ -197,6 +197,46 @@ dots every ticker frame; positions are snapped to the tile grid rather
 than interpolated between ticks in this slice — correct, not yet polished
 (see ROADMAP.md gaps).
 
+## Phase 3: the AI gateway (model output never touches the engine directly)
+
+`apps/api/synapse_api/ai/` sits entirely in the application layer — the
+domain engine still imports nothing AI-related and runs with zero
+providers configured, exactly as before. The only thing the domain layer
+gained is `Directive`/`ai_directive`: a normal validated command, handled
+by the normal command pipeline, that queues a one-shot proposal on a
+citizen for the planner to realize (or discard) on its very next decision.
+
+```
+tick N  : WorldRunner._tick_once() steps the engine, persists events,
+          then calls DeliberationOrchestrator.maybe_trigger(state, world_id)
+          — a *synchronous*, no-I/O scan of citizens for "meaningful
+          novelty" (repeated failure, scarcity crisis). Each match spawns
+          a background asyncio.Task and the method returns immediately;
+          tick N's loop iteration is not slowed by this at all.
+background: the task opens its own DB session, asks AIGateway.propose()
+          to route the request through ROUTING's ordered provider list,
+          reserving a budget slot via BudgetLedger before ever calling a
+          provider. A legal response becomes an `ai_directive` command
+          (repo.enqueue_command) — the same queue every user intervention
+          command goes through.
+tick N+k: WorldRunner claims the queued ai_directive like any other
+          command; Planner._realize_directive rechecks it's still legal
+          (citizen alive, action still makes sense) before acting on it,
+          and clears it either way — a stale or now-illegal proposal just
+          falls back to local policy, never retried.
+```
+
+This is why the tick loop's 0.5s cadence (guide's "2 ticks/sec") is
+completely decoupled from a provider's real latency (which can be seconds,
+or 15s on a timeout): nothing in the tick path ever awaits network I/O.
+
+`BudgetLedger` (`ai/budget.py`) is the only thing standing between "a
+provider key is configured" and "a provider is actually called": every
+reservation is a row in Postgres `usage_ledger`, checked against both an
+evenly-spaced per-provider slot interval and a rolling 24-hour attempt cap
+— so budget state survives an API process restart, and two world runners
+in the same process can't double-spend the same slot.
+
 ## Why a modular monolith (ADR-0001)
 
 See `docs/adr/0001-modular-monolith.md`. Summary: one world runner process

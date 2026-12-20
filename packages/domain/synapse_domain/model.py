@@ -149,6 +149,24 @@ class DecisionRecord:
 
 
 @dataclass(slots=True)
+class Directive:
+    """A validated AI proposal queued for one citizen (consumed next decision).
+
+    Treated as untrusted input until applied: the planner rechecks whether
+    the requested action is still legal before acting on it, and the
+    directive is consumed (cleared) whether or not it could be realized.
+    """
+
+    action: Action
+    resource: Resource | None
+    target_id: int | None
+    quantity: int
+    reason_summary: str
+    evidence_ids: list[str]
+    expires_tick: int
+
+
+@dataclass(slots=True)
 class Citizen:
     id: int
     name: str
@@ -168,6 +186,7 @@ class Citizen:
     plan: Plan | None = None
     decision: DecisionRecord | None = None
     failures: int = 0  # consecutive failed plans (novelty trigger later)
+    directive: Directive | None = None
 
     def carried(self) -> int:
         return sum(self.inventory[r] for r in RESOURCES)

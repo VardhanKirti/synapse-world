@@ -13,6 +13,7 @@ from sqlalchemy import (
     BigInteger,
     CheckConstraint,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
     String,
@@ -101,4 +102,28 @@ class Command(Base):
     __table_args__ = (
         UniqueConstraint("world_id", "idempotency_key", name="commands_world_idempotency_unique"),
         CheckConstraint("status in ('queued','applied','rejected','error')", name="command_status_valid"),
+    )
+
+
+class UsageLedger(Base):
+    """AI provider attempt accounting (guide §10). One row per attempt,
+    reserved atomically before the provider is called and reconciled after,
+    so the budget is never over-committed by two concurrent reservations."""
+
+    __tablename__ = "usage_ledger"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    provider: Mapped[str] = mapped_column(String(32))
+    world_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    category: Mapped[str] = mapped_column(String(32))
+    status: Mapped[str] = mapped_column(String(16), default="reserved")  # reserved|committed|failed
+    reserved_tokens: Mapped[int] = mapped_column(Integer)
+    actual_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    estimated_cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    actual_cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    reserved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        CheckConstraint("status in ('reserved','committed','failed')", name="usage_ledger_status_valid"),
     )

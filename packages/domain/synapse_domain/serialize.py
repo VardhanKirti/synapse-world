@@ -10,6 +10,7 @@ from .model import (
     Action,
     Citizen,
     DecisionRecord,
+    Directive,
     Environment,
     Plan,
     Resource,
@@ -30,6 +31,34 @@ def _res(d: dict[Resource, int]) -> dict[str, int]:
 
 def _unres(d: dict[str, int]) -> dict[Resource, int]:
     return {Resource(k): v for k, v in d.items()}
+
+
+def _directive(d: Directive | None) -> dict[str, Any] | None:
+    if d is None:
+        return None
+    return {
+        "action": d.action.value,
+        "resource": d.resource.value if d.resource else None,
+        "target_id": d.target_id,
+        "quantity": d.quantity,
+        "reason_summary": d.reason_summary,
+        "evidence_ids": list(d.evidence_ids),
+        "expires_tick": d.expires_tick,
+    }
+
+
+def _undirective(d: dict[str, Any] | None) -> Directive | None:
+    if d is None:
+        return None
+    return Directive(
+        action=Action(d["action"]),
+        resource=Resource(d["resource"]) if d["resource"] else None,
+        target_id=d["target_id"],
+        quantity=d["quantity"],
+        reason_summary=d["reason_summary"],
+        evidence_ids=list(d["evidence_ids"]),
+        expires_tick=d["expires_tick"],
+    )
 
 
 def _plan(p: Plan | None) -> dict[str, Any] | None:
@@ -127,6 +156,7 @@ def to_dict(state: WorldState) -> dict[str, Any]:
                 "inventory": _res(c.inventory),
                 "plan": _plan(c.plan),
                 "failures": c.failures,
+                "directive": _directive(c.directive),
                 "decision": None
                 if c.decision is None
                 else {
@@ -177,6 +207,7 @@ def from_dict(d: dict[str, Any]) -> WorldState:
                 inventory=_unres(c["inventory"]),
                 plan=_unplan(c["plan"]),
                 failures=c["failures"],
+                directive=_undirective(c.get("directive")),
                 decision=None
                 if c["decision"] is None
                 else DecisionRecord(

@@ -23,6 +23,8 @@ from synapse_domain import Command as DomainCommand, Engine, from_dict, state_ha
 from synapse_domain.serialize import to_dict
 
 from . import repo
+from .ai.gateway import build_providers
+from .ai.orchestrator import DeliberationOrchestrator
 from .config import settings
 
 logger = logging.getLogger("synapse.runner")
@@ -42,6 +44,8 @@ class WorldRunner:
         self._lock_session: AsyncSession | None = None
         self.engine: Engine | None = None
         self.running = False
+        self._ai = DeliberationOrchestrator(sessionmaker, build_providers)
+        self._ai_tasks: set[asyncio.Task] = set()
 
     async def start(self) -> bool:
         """Acquire the advisory lock and load state. Returns False if the
@@ -73,6 +77,11 @@ class WorldRunner:
             self._task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self._task
+        for task in list(self._ai_tasks):
+            task.cancel()
+        for task in list(self._ai_tasks):
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
         if self._lock_session is not None:
             await repo.release_world_lock(self._lock_session, self.world_id)
             await self._lock_session.close()
@@ -146,6 +155,14 @@ class WorldRunner:
                 await repo.save_snapshot(session, self.world_id, state.tick, state.next_seq - 1, snap_dict, state_hash(state))
                 await repo.upsert_citizens(session, self.world_id, state.tick, snap_dict["citizens"])
             await session.commit()
+
+        # Scheduling deliberation after the session commits (not inside it)
+        # keeps this call strictly synchronous from the tick loop's point of
+        # view: it only ever creates background tasks, never awaits a
+        # provider round trip, so tick cadence never depends on AI latency.
+        for task in self._ai.maybe_trigger(self.engine.state, self.world_id):
+            self._ai_tasks.add(task)
+            task.add_done_callback(self._ai_tasks.discard)
 
         # "changed entities" per the guide's delta contract (§12): citizen
         # positions change every tick from plain movement, which emits no

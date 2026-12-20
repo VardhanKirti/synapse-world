@@ -124,4 +124,45 @@ next. See `ROADMAP.md` for phase gates and `ARCHITECTURE.md` for design.
   `commands`, `citizens`, `worlds` per §11), FastAPI command/query endpoints,
   WebSocket stream, and the first PixiJS map render — gated on Vardhan's
   go-ahead per-thread conventions before anything is pushed/merged.
+
+## 2026-12-20 — Phase 2 fully verified + Phase 3 (AI decision pipeline) started
+
+**Shipped**
+
+- Phase 2's one open item closed: Vardhan ran the API (moved to port 8001 —
+  an unrelated process on his machine already held 127.0.0.1:8000) and the
+  frontend on his own machine and confirmed the map renders with moving
+  citizen dots. Phase 2 is complete with nothing outstanding.
+- Phase 3 vertical slice: typed decision contract, Postgres-backed budget
+  ledger with real pacing/cap enforcement, fake-provider pipeline wired
+  end-to-end through a new `ai_directive` domain command, and an
+  orchestrator that triggers on repeated-failure/scarcity-crisis citizens
+  without ever blocking the tick loop on provider latency. Real
+  Groq/Gemini/Claude REST adapters written to spec. `GET /budget` now
+  reports real ledger data. See `ROADMAP.md` → "Phase 3" for full detail.
+
+**Tested**
+
+- 15 new tests (contract, budget pacing/cap against a real Postgres,
+  gateway routing/fallback, orchestrator trigger/cooldown/dispatch) — 60/60
+  total, zero regressions in Phase 1/2's existing suite.
+
+**Flagged honestly, not glossed over**
+
+- The real provider adapters are unverified against a live account: this
+  sandbox can't reach `api.groq.com`/`generativelanguage.googleapis.com`/
+  `api.anthropic.com`. Vardhan has added his Groq/Gemini keys to his local
+  `.env`; the first live test of these has to happen from his machine.
+- Only 2 of the guide's 5 novelty-trigger kinds are implemented (repeated
+  failure, scarcity crisis) — the other 3 have no domain signal to key off
+  yet.
+- Claude cost accounting is a placeholder `0.0` pending a real adapter call
+  that returns actual usage.
+
+**Next**
+
+- Memory/retrieval (local embeddings, pgvector `memories` table, hybrid
+  lexical+semantic search) and the negotiation protocol — the rest of
+  Phase 3.
+- Then Phase 4 (UI intervention drawer, trust graph, benchmarks).
 </content>

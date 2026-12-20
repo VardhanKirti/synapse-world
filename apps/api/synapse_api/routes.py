@@ -103,17 +103,16 @@ async def get_metrics(world_id: uuid.UUID, request: Request) -> MetricsOut:
 
 
 @router.get("/budget", response_model=BudgetOut)
-async def get_budget() -> BudgetOut:
-    """Stub until Phase 3's usage ledger exists; shape matches the final
-    contract so the UI's budget indicator can be built against it now."""
-    return BudgetOut(
-        providers=[
-            BudgetProviderStatus(provider="groq-20b", attempts_today=0, daily_cap=72, enabled=False),
-            BudgetProviderStatus(provider="groq-120b", attempts_today=0, daily_cap=12, enabled=False),
-            BudgetProviderStatus(provider="gemini-flash", attempts_today=0, daily_cap=12, enabled=False),
-            BudgetProviderStatus(provider="claude", attempts_today=0, daily_cap=2, enabled=False),
-        ]
-    )
+async def get_budget(request: Request) -> BudgetOut:
+    """Real provider accounting (guide §10), backed by the ``usage_ledger``
+    table: rolling 24h attempt counts per provider and whether each is
+    currently enabled (API key present, and for Claude a monthly cap set)."""
+    from .ai.budget import BudgetLedger
+
+    async with request.app.state.sessionmaker() as session:
+        ledger = BudgetLedger(session)
+        rows = await ledger.status()
+    return BudgetOut(providers=[BudgetProviderStatus(**row) for row in rows])
 
 
 @router.websocket("/worlds/{world_id}/stream")

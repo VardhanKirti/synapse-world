@@ -10,12 +10,97 @@ Update it at the end of every phase; do not let it drift from reality.
 |---|---|---|---|---|
 | **1. World engine** ✅ | 1–3 | Deterministic tick engine: map, citizens, economy, A*, utility policy, interventions, snapshots, CLI runner | none | 10,000-tick randomized run with zero invariant violations; identical seed ⇒ identical hash; p95 tick time measured at 12/50/100/500 citizens |
 | **2. Full stack** ✅ | 4–6 | FastAPI command/query API, Postgres persistence (events, snapshots, commands), WebSocket stream, React+PixiJS map UI, reconnect handling | Phase 1 | Reload/replay and live UI converge; restart recovers from snapshot with no duplicate transfers |
-| **3. AI depth** | 7–9 | Typed decision contract, fake-provider pipeline, Groq/Gemini/Claude adapters, budget ledger + paced scheduler, local embeddings, hybrid memory retrieval, evidence inspector | Phase 2 | Zero invalid actions and zero over-budget attempts in fault-injection tests |
+| **3. AI depth** 🟡 | 7–9 | Typed decision contract, fake-provider pipeline, Groq/Gemini/Claude adapters, budget ledger + paced scheduler, local embeddings, hybrid memory retrieval, evidence inspector | Phase 2 | Zero invalid actions and zero over-budget attempts in fault-injection tests |
 | **4. Experience** | 10–12 | Intervention drawer, scenario presets UI, trust graph (Cytoscape), heatmaps, ECharts dashboards, branching/checkpoints, benchmark harness, baselines A–D, ablations | Phase 3 | First-time user completes a scenario and exports a comparison unaided |
 | **5. Release** | 13–14 | OpenTelemetry/Prometheus/Grafana, security hardening, load tests, accessibility pass, static replay deployment, architecture diagrams, README, demo recording | Phase 4 | No unexplained UI states, no secrets, no mandatory paid calls, reproducible offline replay |
 
 Stretch (P3, only after P0–P2 acceptance): local LLM via Ollama, learned
 local policy distillation, 100–500 citizen stress mode, advanced diffusion.
+
+## Phase 3 — in progress (2026-12-20, same day as Phases 1–2): typed decisions, budget, fake-provider pipeline done
+
+- [x] `synapse_domain`: `Directive` — a validated, one-shot AI proposal queued
+      on a `Citizen`. The `ai_directive` command validates it (citizen
+      alive, action is a legal enum value, quantity/resource/reason-length
+      bounds) exactly like every other command; `Planner._realize_directive`
+      rechecks it is *still* legal immediately before acting on it and
+      clears it whether or not it could be realized (never retried, never
+      silently stale). This is the only path by which AI output can affect
+      the world — model output never reaches the engine directly.
+- [x] `apps/api/synapse_api/ai/contract.py`: typed `DecisionRequest`/
+      `DecisionResponse` (guide §07) — bounded quantity, 160-char reason
+      summary, schema + legality validation (`parse_response` rejects
+      malformed JSON or an action outside what was actually offered).
+- [x] `apps/api/synapse_api/ai/budget.py`: `usage_ledger` Postgres table +
+      `BudgetLedger` — reserve-before-send accounting, per-provider evenly
+      spaced slot pacing (a missed slot is never recovered as a burst), and
+      a rolling 24-hour attempt cap, independent of process restarts
+      (guide §10's conservative daily schedule: Groq 72+12, Gemini 12,
+      Claude 2 attempts/day).
+- [x] `apps/api/synapse_api/ai/providers/`: `FakeProvider` (deterministic,
+      no network, used in tests) plus `GroqProvider`/`GeminiProvider`/
+      `ClaudeProvider` written to each provider's published API shape.
+- [x] `apps/api/synapse_api/ai/gateway.py`: `AIGateway` — routes each
+      decision category to a primary provider with an ordered fallback list
+      (never silently substitutes paid inference for a free-tier category);
+      `asyncio.Semaphore(2)` global + one lock per provider (guide §07
+      "Async design").
+- [x] `apps/api/synapse_api/ai/orchestrator.py`: trigger detection +
+      non-blocking dispatch, wired into `WorldRunner`. Triggers are
+      evaluated synchronously each tick (cheap, no I/O); a triggered
+      citizen's request runs as a background `asyncio.Task`, so tick
+      cadence is **never** affected by provider latency — "on pause,
+      proposals wait for the next tick" holds structurally, not by luck.
+      Per-citizen cooldown prevents re-triggering while a request is still
+      in flight or just resolved.
+- [x] `GET /budget` now reports real `usage_ledger` data (attempts today,
+      daily cap, enabled) instead of the Phase 2 stub.
+- [x] 15 new tests (contract validation, budget pacing/cap enforcement
+      against a real Postgres, gateway routing/fallback, orchestrator
+      trigger/cooldown/dispatch end-to-end with `FakeProvider`) — 60/60
+      total passing, including all of Phase 1/2's existing suite unchanged.
+
+### What's verified vs. not, plainly
+
+- Everything above was tested against a **real** Postgres (this sandbox's
+  own dockerized `pgvector/pgvector:pg16`, same as Phase 2) with the fake
+  provider exercising the full pipeline: trigger → reserve budget → invoke
+  → validate → enqueue `ai_directive` command → consumed by the next tick's
+  decision, with the engine rechecking legality independently.
+- The real Groq/Gemini/Claude adapters are written to each provider's
+  documented REST API shape (structured/schema JSON output, correct
+  endpoints and auth headers) but are **unverified against a live
+  account** — this sandbox's network allowlist does not include
+  `api.groq.com`, `generativelanguage.googleapis.com` or
+  `api.anthropic.com`. Vardhan has added his Groq and Gemini keys to the
+  repo-root `.env`; the next real test of these has to happen from his
+  machine (or any environment with real egress), not from here. Named
+  risk, not papered over — see Risks table below.
+- Only two of the guide's five "meaningful novelty" trigger kinds are
+  implemented: repeated failure (`Citizen.failures`) and a scarcity
+  threshold crossing (hunger/thirst ≥ 700/1000). "Rejected trade",
+  "conflicting goals" and "major policy change" have no existing domain
+  signal to key off yet and are left for a later pass rather than faked.
+- Claude dollar-cost accounting is a placeholder `0.0` until the real
+  adapter is exercised and returns actual token/cost usage from the
+  Anthropic API — tracked honestly as a gap in `usage_ledger`'s
+  `estimated_cost_usd`/`actual_cost_usd` columns, not invented.
+
+### Known gaps carried forward in Phase 3
+
+- Local embeddings (sentence-transformers), the `memories` table + pgvector
+  index, and hybrid lexical/semantic retrieval (guide §08) — not started.
+- Negotiation protocol (offer/accept/reject/counter) and mediator/steward
+  behaviours — not started; citizens still fall back to generic labour.
+- Evidence inspector UI (surfacing `reason_summary`/`evidence_ids` per
+  citizen) — not started; the data is captured (`DecisionRecord.source`
+  already distinguishes `"ai"` from `"rule"`) but there's no frontend panel
+  for it yet.
+- Quota pacing uses the guide's published conservative numbers directly
+  rather than deriving them from a live "verified request/token quota"
+  call to each provider (guide §10's `min(configured cap, 0.8 × verified
+  quota, ...)` formula) — reasonable since no provider has been called yet
+  to verify anything against, but worth revisiting once real traffic exists.
 
 ## Phase 2 — done this session (2026-12-20, same day as Phase 1)
 
@@ -138,7 +223,8 @@ local policy distillation, 100–500 citizen stress mode, advanced diffusion.
 | `.docx` blueprint is the only source of the full spec; any detail pandoc dropped (noted at conversion time: title/header/footer text only, no body content) | Low — only decorative header/footer lines were dropped | Converted copy kept at `docs/ENGINEERING_BLUEPRINT.md` for diffing against the original if questions arise |
 | This container builds the repo under `/home/user/sw` and syncs it to the `E:\Synapse World` folder on Vardhan's PC after each session; there is no git remote yet | A desync between this session's work and the Windows copy if both are edited concurrently | Keep the Windows folder as the single working copy going forward once copied; `git init` there so Vardhan can diff/commit locally |
 | `docker compose build` could not be completed inside this sandbox (its Docker build network can't reach pypi.org/ghcr.io, unlike this session's own proxied network) | The Dockerfile/compose file are unverified end-to-end, though every piece was tested directly via `uv run` against the same dockerized Postgres | Moot for now — Vardhan doesn't have Docker installed. `docker-compose.yml`/`Dockerfile` are kept for anyone who does, but the actual path forward is a hosted Postgres (Neon or Supabase, both support pgvector) via `DATABASE_URL`; `docker compose build` stays unverified until/unless Docker is set up later |
-| The frontend was never rendered in an actual browser (no browser reachable from this container) | A visual bug (e.g. coordinate math, color, layout) could exist despite clean `tsc`/lint | Ask Vardhan to run `npm run dev` and look at it; this is flagged, not silently assumed to work |
+| The frontend was never rendered in an actual browser (no browser reachable from this container) | A visual bug (e.g. coordinate math, color, layout) could exist despite clean `tsc`/lint | **Resolved**: Vardhan ran `npm run dev` on his own machine and confirmed the map renders with moving citizen dots |
+| Real Groq/Gemini/Claude adapters (Phase 3) are unverified against a live account — this sandbox's network allowlist excludes their API hosts | A live key could surface a request-shape bug (wrong field name, auth header, response parsing) that the fake-provider tests can't catch | Keep `FakeProvider` as the default in tests; test the real adapters once from an environment with real egress and a real key (Vardhan's machine, once his API/Gemini keys are confirmed working) before relying on them for a live demo |
 
 ## Open decisions resolved independently (per the guide's §2 instruction)
 
