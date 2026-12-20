@@ -1,0 +1,16 @@
+[project]
+name = "synapse-domain"
+version = "0.1.0"
+description = "Deterministic world simulation rules for Synapse World (no I/O, no third-party deps)."
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+synapse-sim = "synapse_domain.cli:main"
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["synapse_domain"]
