@@ -308,4 +308,33 @@ next. See `ROADMAP.md` for phase gates and `ARCHITECTURE.md` for design.
 
 - Phase 4 frontend pieces (intervention drawer, trust graph, dashboards) —
   need Vardhan's browser to verify, same as every prior UI change.
+
+## 2026-12-20 — Phase 4 continued: events feed + intervention drawer
+
+**Shipped**
+
+- Frontend now keeps the per-tick events it was already receiving over
+  the WebSocket (previously dropped) in a capped rolling log, shown as a
+  "Recent events" panel filtered to what's actually worth seeing —
+  deaths, failed plans, and every stage of a trade negotiation, so the
+  new mediator/steward trades are now visible without the trust graph.
+- "Interventions" drawer: a form over the existing command-submission
+  endpoint for `adjust_storage`/`set_regeneration`/`set_trade_friction`.
+  No new backend surface.
+- `tsc -b`/`vite build`/`oxlint` all clean.
+
+**Flagged honestly, not glossed over**
+
+- Not visually verified in a real browser — needs Vardhan to look and
+  confirm events actually appear and a submitted command takes effect.
+- `spawn_deposit`/`set_policy` aren't in the drawer yet (need more
+  structured inputs than a flat form of scalars).
+- Trust graph, ECharts dashboards, branching/checkpoints, scenario
+  presets UI are still unbuilt.
+
+**Next**
+
+- Get Vardhan to confirm the new panels render and work.
+- Trust graph / dashboards, or back to semantic memory / retrieval eval,
+  whichever seems more valuable next.
 </content>

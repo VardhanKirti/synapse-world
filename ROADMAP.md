@@ -221,6 +221,34 @@ waiting on the UI:
   by this logic (though the mechanic supports it, tested separately in
   `test_negotiation.py`) — recipients only ever accept or reject.
 
+### Phase 4 continued: events feed + intervention drawer (2026-12-20)
+
+- `apps/web`'s delta messages already carried per-tick `events` over the
+  WebSocket (guide §12), but the frontend silently dropped them. Fixed:
+  `store.ts` now keeps a capped (100-entry) rolling event log,
+  `useWorldStream` appends each delta's events to it.
+- New "Recent events" panel in the Inspector sidebar: filters down to the
+  kinds worth a person's attention (`citizen_died`, `plan_failed`,
+  `trade_offered`/`accepted`/`rejected`/`countered`, `command_applied`/
+  `rejected`) rather than every per-tick event, with a human-readable
+  one-line description per kind. This is also how the new mediator/
+  steward trades (above) become visible without needing the trust-graph
+  UI yet.
+- New "Interventions" drawer in the same sidebar: a form over the
+  already-existing `POST /worlds/{id}/commands` endpoint — no new backend
+  surface — covering `adjust_storage`, `set_regeneration`, and
+  `set_trade_friction` (the three scenario commands that take simple
+  scalar params; `spawn_deposit` and `set_policy` need more structure and
+  are left for a follow-up pass rather than built with placeholder
+  inputs). Shows the command's accepted/rejected status after submit.
+- `tsc -b`, `vite build`, and `oxlint` all clean. **Not yet visually
+  verified in a real browser** — same caveat as every frontend change
+  this session; needs Vardhan to actually look at it and confirm events
+  show up and a submitted command takes effect.
+- Still missing from the guide's full Phase 4 UI scope: trust graph
+  (Cytoscape), ECharts dashboards, branching/checkpoints, scenario
+  presets UI.
+
 ### Known gaps carried forward in Phase 3
 
 - Semantic memory tier (stable summarized facts, e.g. trusted trade

@@ -13,6 +13,7 @@ const RECONNECT_MAX_MS = 8000;
 export function useWorldStream(worldId: string | null) {
   const applySnapshot = useWorldStore((s) => s.applySnapshot);
   const applyCitizenDeltas = useWorldStore((s) => s.applyCitizenDeltas);
+  const appendEvents = useWorldStore((s) => s.appendEvents);
   const setConnectionStatus = useWorldStore((s) => s.setConnectionStatus);
   const attemptRef = useRef(0);
 
@@ -38,6 +39,7 @@ export function useWorldStream(worldId: string | null) {
           applySnapshot(message.tick, message.state.map, message.state.citizens, message.state.settlements);
         } else if (message.type === "delta") {
           applyCitizenDeltas(message.tick, message.citizens);
+          appendEvents(message.events);
         } else if (message.type === "resync_required") {
           socket?.close();
         }
@@ -60,5 +62,5 @@ export function useWorldStream(worldId: string | null) {
       if (timer) clearTimeout(timer);
       socket?.close();
     };
-  }, [worldId, applySnapshot, applyCitizenDeltas, setConnectionStatus]);
+  }, [worldId, applySnapshot, applyCitizenDeltas, appendEvents, setConnectionStatus]);
 }

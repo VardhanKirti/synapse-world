@@ -5,6 +5,15 @@ export type ConnectionStatus = "connecting" | "open" | "closed" | "error";
 
 type LiveCitizen = CitizenDTO & { action: string | null };
 
+export interface WorldEvent {
+  seq: number;
+  tick: number;
+  kind: string;
+  payload: Record<string, unknown>;
+}
+
+const MAX_EVENT_LOG = 100;
+
 interface WorldStore {
   worldId: string | null;
   tick: number;
@@ -13,12 +22,14 @@ interface WorldStore {
   settlements: SettlementDTO[];
   selectedCitizenId: number | null;
   connectionStatus: ConnectionStatus;
+  events: WorldEvent[];
 
   setWorldId: (id: string) => void;
   setConnectionStatus: (status: ConnectionStatus) => void;
   applySnapshot: (tick: number, map: TileMapDTO, citizens: CitizenDTO[], settlements: SettlementDTO[]) => void;
 
   applyCitizenDeltas: (tick: number, citizens: Array<{ id: number; pos: number; alive: boolean; action: string | null }>) => void;
+  appendEvents: (events: WorldEvent[]) => void;
   selectCitizen: (id: number | null) => void;
 }
 
@@ -30,6 +41,7 @@ export const useWorldStore = create<WorldStore>((set) => ({
   settlements: [],
   selectedCitizenId: null,
   connectionStatus: "connecting",
+  events: [],
 
   setWorldId: (id) => set({ worldId: id }),
   setConnectionStatus: (status) => set({ connectionStatus: status }),
@@ -71,6 +83,11 @@ export const useWorldStore = create<WorldStore>((set) => ({
       }
       return { tick, citizens: next };
     }),
+
+  appendEvents: (incoming) =>
+    set((state) => ({
+      events: incoming.length ? [...state.events, ...incoming].slice(-MAX_EVENT_LOG) : state.events,
+    })),
 
   selectCitizen: (id) => set({ selectedCitizenId: id }),
 }));
