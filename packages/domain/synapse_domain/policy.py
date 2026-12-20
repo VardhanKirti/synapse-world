@@ -333,3 +333,48 @@ class Planner:
             alternatives=[(k.label, k.score) for k in cands[:4]],
         )
         return chosen
+
+
+class RandomPolicy:
+    """Benchmark baseline A (guide §16: "random legal actions"). Tries
+    candidate actions in a seeded-random order and takes the first one that
+    can actually be planned, so it's a fair structural comparison against
+    the real utility policy — never an action the engine can't execute.
+    Delegates pathfinding to a real ``Planner`` so ``Engine`` doesn't need
+    to know which policy is active."""
+
+    def __init__(self, state: WorldState, cache: PathCache) -> None:
+        self.state = state
+        self._planner = Planner(state, cache)
+
+    def route(self, c: Citizen, destination: int) -> list[int] | None:
+        return self._planner.route(c, destination)
+
+    def decide(self, c: Citizen) -> Plan | str | None:
+        s = self.state
+        p = self._planner
+        candidates: list[Callable[[], Plan | str | None]] = [
+            lambda: "eat" if c.inventory[Resource.FOOD] > 0 else None,
+            lambda: "drink" if c.inventory[Resource.WATER] > 0 else None,
+            lambda: p.rest(c, "random", 0),
+            lambda: p.harvest(c, Resource.FOOD, 4, "random", 0),
+            lambda: p.harvest(c, Resource.WATER, 4, "random", 0),
+            lambda: p.harvest(c, Resource.WOOD, 4, "random", 0),
+            lambda: p.role_work(c, 0),
+        ]
+        order = list(range(len(candidates)))
+        for i in range(len(order) - 1, 0, -1):  # seeded Fisher-Yates, deterministic
+            j = s.rng.below(i + 1)
+            order[i], order[j] = order[j], order[i]
+        chosen: Plan | str | None = None
+        for idx in order:
+            chosen = candidates[idx]()
+            if chosen is not None:
+                break
+        if chosen is None:
+            chosen = Plan(Action.REST, "idle", 0, c.pos, [], work_left=5)
+        action = chosen if isinstance(chosen, str) else chosen.action.value
+        c.decision = DecisionRecord(
+            tick=s.tick, source="random", action=action, purpose="random", score=0, alternatives=[],
+        )
+        return chosen

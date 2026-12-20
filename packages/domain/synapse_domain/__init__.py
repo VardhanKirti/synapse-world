@@ -8,6 +8,7 @@ from .commands import Command, CommandRejected
 from .engine import Engine
 from .events import Event
 from .model import Action, Resource, Role, Terrain, WorldState
+from .policy import Planner, RandomPolicy
 from .scenarios import PRESETS, ScenarioConfig, ScheduledCommand
 from .serialize import from_dict, state_hash, to_dict
 from .worldgen import generate_world
@@ -19,6 +20,8 @@ __all__ = [
     "Engine",
     "Event",
     "PRESETS",
+    "Planner",
+    "RandomPolicy",
     "Resource",
     "Role",
     "ScenarioConfig",

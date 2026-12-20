@@ -10,4 +10,4 @@ dist/
 build/
 .env
 *.log
-benchmarks/results/*.local.*
+benchmarks/results/

@@ -15,7 +15,7 @@ canonical state hash (see ``serialize.state_hash``).
 
 from __future__ import annotations
 
-from typing import Iterable
+from typing import Callable, Iterable
 
 from .commands import Command, apply_command
 from .events import Event, EventSink
@@ -49,10 +49,17 @@ def storage_capacity(integrity: int) -> int:
 
 
 class Engine:
-    def __init__(self, state: WorldState, cache: PathCache | None = None) -> None:
+    def __init__(
+        self, state: WorldState, cache: PathCache | None = None,
+        policy_factory: "Callable[[WorldState, PathCache], object]" = Planner,
+    ) -> None:
+        """``policy_factory`` lets a caller swap in an alternate decision
+        policy (e.g. ``RandomPolicy`` for benchmark baseline A) while
+        keeping the same tick mechanics; it must expose ``decide(citizen)``
+        and ``route(citizen, destination)`` like ``Planner`` does."""
         self.state = state
         self.cache = cache or PathCache()
-        self.planner = Planner(state, self.cache)
+        self.planner = policy_factory(state, self.cache)
 
     # ------------------------------------------------------------------ API
     def step(self, commands: Iterable[Command] = ()) -> list[Event]:

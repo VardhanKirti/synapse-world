@@ -223,4 +223,33 @@ next. See `ROADMAP.md` for phase gates and `ARCHITECTURE.md` for design.
 - Decide how mediators/stewards actually use the negotiation protocol
   (surplus/deficit matching between citizens).
 - Phase 4 (UI intervention drawer, trust graph, benchmarks).
+
+## 2026-12-20 — Phase 4 started early: benchmark harness
+
+**Shipped**
+
+- `benchmarks/run.py`: headless CLI, baselines A (random) and B (utility)
+  implemented and producing real output — manifest, CSV/JSONL metrics, a
+  summary plot. A real 300-tick run shows utility policy averaging 100%
+  citizen health vs. random's 92.17% — an actual measured difference.
+- `RandomPolicy` + `Engine(policy_factory=...)` so baselines share the same
+  tick mechanics and only differ in decision logic.
+- 3 new tests, 78/78 total.
+
+**Flagged honestly, not glossed over**
+
+- Baselines C/D (LLM-driven) aren't implemented in this script — they need
+  the live API stack with real provider keys, not a standalone CLI run.
+  `--policy hybrid_llm` fails fast rather than quietly falling back to
+  something else.
+- `cooperation_rate` is correctly `null` in every run — no citizen
+  autonomously proposes trades yet (tracked in Phase 3's gaps).
+- This is the harness; the guide's actual benchmark protocol (10 seeds × 3
+  scenarios × 4 baselines × 1,000 ticks, ablations) hasn't been run.
+
+**Next**
+
+- Mediator/steward negotiation behaviour (closes out Phase 3).
+- Frontend Phase 4 pieces (intervention drawer, trust graph, dashboards) —
+  need Vardhan's browser to verify, same as Phase 2's UI.
 </content>

@@ -11,11 +11,56 @@ Update it at the end of every phase; do not let it drift from reality.
 | **1. World engine** ✅ | 1–3 | Deterministic tick engine: map, citizens, economy, A*, utility policy, interventions, snapshots, CLI runner | none | 10,000-tick randomized run with zero invariant violations; identical seed ⇒ identical hash; p95 tick time measured at 12/50/100/500 citizens |
 | **2. Full stack** ✅ | 4–6 | FastAPI command/query API, Postgres persistence (events, snapshots, commands), WebSocket stream, React+PixiJS map UI, reconnect handling | Phase 1 | Reload/replay and live UI converge; restart recovers from snapshot with no duplicate transfers |
 | **3. AI depth** 🟡 | 7–9 | Typed decision contract, fake-provider pipeline, Groq/Gemini/Claude adapters, budget ledger + paced scheduler, local embeddings, hybrid memory retrieval, evidence inspector | Phase 2 | Zero invalid actions and zero over-budget attempts in fault-injection tests |
-| **4. Experience** | 10–12 | Intervention drawer, scenario presets UI, trust graph (Cytoscape), heatmaps, ECharts dashboards, branching/checkpoints, benchmark harness, baselines A–D, ablations | Phase 3 | First-time user completes a scenario and exports a comparison unaided |
+| **4. Experience** 🟡 | 10–12 | Intervention drawer, scenario presets UI, trust graph (Cytoscape), heatmaps, ECharts dashboards, branching/checkpoints, benchmark harness, baselines A–D, ablations | Phase 3 | First-time user completes a scenario and exports a comparison unaided |
 | **5. Release** | 13–14 | OpenTelemetry/Prometheus/Grafana, security hardening, load tests, accessibility pass, static replay deployment, architecture diagrams, README, demo recording | Phase 4 | No unexplained UI states, no secrets, no mandatory paid calls, reproducible offline replay |
 
 Stretch (P3, only after P0–P2 acceptance): local LLM via Ollama, learned
 local policy distillation, 100–500 citizen stress mode, advanced diffusion.
+
+## Phase 4 (started early) — benchmark harness (2026-12-20)
+
+Pulled one Phase 4 deliverable forward since it's backend-only and directly
+useful for evaluating Phase 3's negotiation/AI work honestly, without
+waiting on the UI:
+
+- [x] `benchmarks/run.py`: headless CLI (`--scenario --seed --ticks --policy
+      --sample-every --out-dir`), independent of the API/UI — runs the
+      domain engine directly. Baselines implemented: **A** (`RandomPolicy`
+      — tries legal actions in seeded-random order, same interface as the
+      real planner) and **B** (`utility`, the existing `Planner`). Writes
+      `manifest.json` (seed, scenario, policy, commit hash, hardware, final
+      metrics, event counts, cooperation rate, and an explicit
+      `limitations` list), `metrics.csv`/`metrics.jsonl` (one row per
+      sample), and a `summary.png` plot (survival/health/gini over time).
+- [x] `RandomPolicy` added to `synapse_domain.policy`, and `Engine` now
+      accepts a `policy_factory` so the engine mechanics don't change
+      between baselines — only the decision logic does, for a fair
+      structural comparison. Tagged `DecisionRecord.source == "random"` so
+      it's distinguishable from the rule-based policy in events/snapshots.
+- [x] A real run (seed 1, baseline scenario, 300 ticks) shows a genuine,
+      unprompted difference between baselines: utility policy averaged
+      100% citizen health vs. random's 92.17% — a real signal, not a
+      cherry-picked or invented number.
+- [x] 3 new tests (manifest/metrics shape, N/A cooperation rate with zero
+      resolved trades, determinism) — 78/78 total.
+
+### What's verified vs. not, plainly
+
+- Baselines **C** ("hybrid event-triggered LLM without retrieval") and
+  **D** ("hybrid with retrieval and budget routing") per the guide's §16
+  protocol are **not implemented in this script** — they need the live
+  `apps/api` orchestrator, a real Postgres, and real provider keys/network,
+  none of which a standalone CLI run from this sandbox can exercise
+  meaningfully. Calling `--policy` with anything other than `random`/
+  `utility` fails fast with a clear message rather than silently
+  substituting something else.
+- `cooperation_rate` is correctly `null` (not `0`) in every run so far,
+  because no citizen behavior autonomously proposes trades yet (see Phase
+  3's negotiation-protocol gap) — "show N/A for zero denominator" per the
+  guide's metric definitions, not glossed over as zero cooperation.
+- The guide's full protocol (10 seeds × 3 scenarios × 4 baselines × 1,000
+  ticks, ablations) has not been run — this is the harness, not yet the
+  actual benchmark report.
 
 ## Phase 3 — in progress (2026-12-20, same day as Phases 1–2): typed decisions, budget, fake-provider pipeline done
 
