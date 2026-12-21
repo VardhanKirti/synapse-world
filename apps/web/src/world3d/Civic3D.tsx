@@ -1,5 +1,5 @@
 import { useFrame } from '@react-three/fiber';
-import { useEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { PlaceDTO } from '../types';
@@ -9,7 +9,6 @@ import { PLACE_COLOR, PLACE_LABEL, type CivicPlan, type Placed } from './civic';
 import { sky } from './DayNight';
 import { groundHeightAt, random } from './heightField';
 import { InstancedKit, place } from './Settlements3D';
-import type { Plan } from './district';
 
 const CAR_COLORS = ['#b3392f', '#2f5f8f', '#e0b040', '#e8e6df', '#3f7a52', '#2a2c31'];
 
@@ -105,8 +104,9 @@ export function PlaceChips({ plan, places, labels }: { plan: CivicPlan; places: 
     return <div key={p.id} ref={el => { if (el) labels.current?.set(p.id, el); else labels.current?.delete(p.id); }} className="place-label place-chip" style={{ ['--pc' as string]: PLACE_COLOR[p.kind] ?? '#fff', opacity: 0 }}><i />{PLACE_LABEL[p.kind] ?? p.kind}<small>{p.name}</small></div>; })}</>;
 }
 
-export function Civic3D({ plan, assets }: { plan: CivicPlan; places?: PlaceDTO[]; assets: Assets }) {
+export const Civic3D = memo(function Civic3D({ plan, assets }: { plan: CivicPlan; assets: Assets }) {
   const bs = assets.manifest.units.buildingScale;
+  const powerPlan = useMemo(() => ({ pylonLines: plan.pylonLines }), [plan]);
   const groups = useMemo(() => {
     const by = (list: Placed[], sink = 0) => { const m = new Map<string, THREE.Matrix4[]>(); list.forEach(p => { const a = m.get(p.name) ?? []; a.push(place(p.x, p.z, p.yaw, p.scale, p.name.includes('solar') || p.name === 'substation' ? .05 : sink)); m.set(p.name, a); }); return [...m].map(([name, transforms]) => ({ name, transforms, parts: assets.parts(name) })); };
     return { buildings: by([...plan.buildings, ...plan.extras.filter(e => e.name !== 'bus_shelter')], .06), furniture: by([...plan.lamps, ...plan.extras.filter(e => e.name === 'bus_shelter')]) };
@@ -116,7 +116,7 @@ export function Civic3D({ plan, assets }: { plan: CivicPlan; places?: PlaceDTO[]
     {groups.buildings.map(g => <InstancedKit key={g.name} parts={g.parts} transforms={g.transforms} occluder />)}
     {groups.furniture.map(g => <InstancedKit key={g.name} parts={g.parts} transforms={g.transforms} />)}
     <LampPools lamps={plan.lamps} />
-    <PowerGrid plan={{ pylonLines: plan.pylonLines } as unknown as Plan} assets={assets} bs={bs} />
+    <PowerGrid plan={powerPlan} assets={assets} bs={bs} />
     <Traffic plan={plan} assets={assets} bs={bs} />
   </group>;
-}
+});

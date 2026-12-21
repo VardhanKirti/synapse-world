@@ -1,6 +1,4 @@
-# Pings the Render backend every 10 minutes so the free instance never
-# sleeps (Render sleeps a free web service after ~15 minutes without
-# inbound traffic, and the simulation only runs while the process is awake).
+# Periodically ping the Render backend and warm the public CDN preview.
 # Set the repository variable BACKEND_URL to your Render service URL, e.g.
 # https://synapse-world-api.onrender.com (Settings > Secrets and variables >
 # Actions > Variables). The URL is not a secret.
@@ -32,3 +30,13 @@ jobs:
             --retry 3 --retry-delay 15 \
             "${BACKEND_URL%/}/health"
           echo
+      - name: Warm public world preview
+        env:
+          FRONTEND_URL: ${{ vars.FRONTEND_URL }}
+        run: |
+          if [ -z "$FRONTEND_URL" ]; then
+            echo "FRONTEND_URL repository variable is not set; skipping preview warming"
+            exit 0
+          fi
+          curl --fail --silent --show-error --max-time 15 \
+            "${FRONTEND_URL%/}/api/world-preview" --output /dev/null

@@ -134,20 +134,31 @@ async def chat_status(world_id: uuid.UUID, request: Request) -> dict:
 async def stream(websocket: WebSocket, world_id: uuid.UUID) -> None:
     await websocket.accept()
     sessionmaker = websocket.app.state.sessionmaker
+    runners = websocket.app.state.runners
+    runner = runners.get(world_id)
     async with sessionmaker() as session:
         world = await repo.get_world(session, world_id)
-        snap = await repo.latest_snapshot(session, world_id)
-    if world is None or snap is None:
+    if world is None:
         await websocket.close(code=4404, reason="world not found")
         return
 
-    if world.status == "running" and websocket.app.state.runners.get(world_id) is None:
-        await websocket.app.state.runners.ensure_running(world_id)
+    if world.status == "running" and (runner is None or not runner.running):
+        try:
+            runner = await runners.ensure_running(world_id)
+        except RuntimeError:
+            await websocket.close(code=1013, reason="world is recovering")
+            return
 
     queue = await websocket.app.state.manager.connect(world_id)
     try:
-        runner = websocket.app.state.runners.get(world_id)
-        state = runner.committed_snapshot if runner and runner.committed_snapshot else snap.state
+        state = runner.committed_snapshot if runner else None
+        if state is None:
+            async with sessionmaker() as session:
+                snap = await repo.latest_snapshot(session, world_id)
+            if snap is None:
+                await websocket.close(code=4404, reason="world not found")
+                return
+            state = snap.state
         tick = state["tick"]
         await websocket.send_json(
             {"type": "snapshot", "tick": tick, "seq": state["next_seq"] - 1, "version": state["version"], "state": state}
@@ -223,6 +234,19 @@ async def live_state(world_id: uuid.UUID, request: Request) -> dict:
     if snap is None:
         raise HTTPException(404, "world not found")
     return snap.state
+
+
+@router.get("/worlds/{world_id}/preview")
+async def world_preview(world_id: uuid.UUID, request: Request) -> dict:
+    """Serve only an already-committed in-memory state for the CDN preview.
+
+    A cache fill must never start a runner or query Supabase. During recovery
+    the CDN can serve its previous checkpoint while this endpoint returns 503.
+    """
+    runner = request.app.state.runners.get(world_id)
+    if runner is None or runner.committed_snapshot is None:
+        raise HTTPException(503, "World checkpoint is warming up")
+    return runner.committed_snapshot
 
 
 from .research_lab import bounded_experiment

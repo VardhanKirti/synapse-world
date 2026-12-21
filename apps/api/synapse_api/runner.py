@@ -68,14 +68,18 @@ class WorldRunner:
             self._lock_session = None
             return False
 
-        async with self._sessionmaker() as session:
-            snap = await repo.latest_snapshot(session, self.world_id)
-            if snap is None:
-                raise RuntimeError(f"world {self.world_id} has no snapshot to load")
-            self.engine = Engine(from_dict(snap.state))
-            world = await repo.get_world(session, self.world_id)
-            if world is not None and world.tick > snap.tick:
-                await self._catch_up(session, snap.tick, world.tick)
+        try:
+            async with self._sessionmaker() as session:
+                snap = await repo.latest_snapshot(session, self.world_id)
+                if snap is None:
+                    raise RuntimeError(f"world {self.world_id} has no snapshot to load")
+                self.engine = Engine(from_dict(snap.state))
+                world = await repo.get_world(session, self.world_id)
+                if world is not None and world.tick > snap.tick:
+                    await self._catch_up(session, snap.tick, world.tick)
+        except BaseException:
+            await self.stop()
+            raise
 
         self.committed_snapshot = to_dict(self.engine.state)
         self.running = True
@@ -233,17 +237,22 @@ class RunnerRegistry:
         self._sessionmaker = sessionmaker
         self._broadcast = broadcast
         self._runners: dict[uuid.UUID, WorldRunner] = {}
+        self._start_locks: dict[uuid.UUID, asyncio.Lock] = {}
 
     async def ensure_running(self, world_id: uuid.UUID) -> WorldRunner:
-        existing = self._runners.get(world_id)
-        if existing is not None and existing.running:
-            return existing
-        runner = WorldRunner(world_id, self._sessionmaker, self._broadcast)
-        ok = await runner.start()
-        if not ok:
-            raise RuntimeError(f"world {world_id} is already locked by another process")
-        self._runners[world_id] = runner
-        return runner
+        async with self._start_locks.setdefault(world_id, asyncio.Lock()):
+            existing = self._runners.get(world_id)
+            if existing is not None:
+                if existing.running:
+                    return existing
+                # A crashed tick loop can still own its advisory lock.
+                await existing.stop()
+            runner = WorldRunner(world_id, self._sessionmaker, self._broadcast)
+            ok = await runner.start()
+            if not ok:
+                raise RuntimeError(f"world {world_id} is already locked by another process")
+            self._runners[world_id] = runner
+            return runner
 
     def get(self, world_id: uuid.UUID) -> WorldRunner | None:
         return self._runners.get(world_id)

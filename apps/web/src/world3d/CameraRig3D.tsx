@@ -18,7 +18,7 @@ const sm = (x: number, a: number, b: number) => THREE.MathUtils.smoothstep(x, a,
  * quantities — focus point, yaw, pitch, distance — so nothing can fight over the camera and view changes
  * always glide. Survey/Inspect: drag = grab the map, right-drag = rotate, wheel = zoom to cursor, WASD/arrows
  * move, Q/E rotate. Follow: drag orbits the citizen; moving the map hands you back free-roam. */
-export function CameraRig3D({ span, controls }: { span: number; controls: React.MutableRefObject<CamHandle | null> }) {
+export function CameraRig3D({ span, controls, visible = true }: { span: number; controls: React.MutableRefObject<CamHandle | null>; visible?: boolean }) {
   const { camera, gl } = useThree();
   const nonce = useViewStore(s => s.focusNonce);
   const S = useRef({
@@ -51,6 +51,7 @@ export function CameraRig3D({ span, controls }: { span: number; controls: React.
 
   // ---- keyboard ------------------------------------------------------------------------------------
   useEffect(() => {
+    if (!visible) return;
     const typing = (e: KeyboardEvent) => e.target instanceof HTMLElement && (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.isContentEditable);
     const down = (e: KeyboardEvent) => {
       if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -65,7 +66,7 @@ export function CameraRig3D({ span, controls }: { span: number; controls: React.
     const blur = () => nav.held.clear();
     window.addEventListener('keydown', down); window.addEventListener('keyup', up); window.addEventListener('blur', blur);
     return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('blur', blur); nav.held.clear(); };
-  }, []);
+  }, [visible]);
 
   // ---- pointer ----------------------------------------------------------------------------------------
   useEffect(() => {

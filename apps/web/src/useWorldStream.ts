@@ -2,6 +2,8 @@ import { useEffect, useRef } from "react";
 import { api } from "./api";
 import { receiveStreamMessage, useWorldStore } from "./store";
 import type { StreamMessage } from "./types";
+import { readWorldCache, saveWorldCache } from "./worldCache";
+import { loadSharedPreview } from "./sharedWorldPreview";
 
 const RECONNECT_BASE_MS = 500;
 const RECONNECT_MAX_MS = 8000;
@@ -16,7 +18,14 @@ export function useWorldStream(worldId: string | null) {
 
   useEffect(() => {
     if (!worldId) return;
-    useWorldStore.getState().setWorldId(worldId);
+    const store = useWorldStore.getState();
+    store.setWorldId(worldId);
+    const cached = readWorldCache(worldId);
+    if (cached && !useWorldStore.getState().map) {
+      store.applySnapshot(cached.tick, cached.map, cached.citizens, cached.settlements, cached);
+    }
+    const previewRequest = new AbortController();
+    if (!useWorldStore.getState().map) loadSharedPreview(worldId, previewRequest.signal);
     attemptRef.current = 0;
     let cancelled = false;
     let socket: WebSocket | null = null;
@@ -27,17 +36,17 @@ export function useWorldStream(worldId: string | null) {
       setConnectionStatus("connecting");
       socket = new WebSocket(api.streamUrl(worldId));
 
-      socket.onopen = () => {
-        if (cancelled) return;
-        attemptRef.current = 0;
-        setConnectionStatus("open");
-      };
-
       socket.onmessage = (event) => {
         if (cancelled || useWorldStore.getState().worldId !== worldId) return;
         try {
           const message = JSON.parse(event.data) as StreamMessage;
           if (!receiveStreamMessage(worldId, message)) socket?.close();
+          else if (message.type === "snapshot") {
+            previewRequest.abort();
+            attemptRef.current = 0;
+            setConnectionStatus("open");
+            saveWorldCache(worldId, message.state);
+          }
         } catch {
           socket?.close();
         }
@@ -58,6 +67,7 @@ export function useWorldStream(worldId: string | null) {
     connect();
     return () => {
       cancelled = true;
+      previewRequest.abort();
       if (timer) clearTimeout(timer);
       socket?.close();
     };

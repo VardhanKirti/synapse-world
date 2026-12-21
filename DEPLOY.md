@@ -2,6 +2,12 @@
 
 The frontend runs on Vercel, the FastAPI/WebSocket backend runs on an Oracle Cloud Always Free VM, and the existing Supabase PostgreSQL database stores the simulation.
 
+## World previews on Vercel and Render
+
+For the Render deployment, configure `VITE_API_BASE_URL` and `VITE_WORLD_ID` in Vercel for the public default world. The production build captures one existing state as a static fallback. `/api/world-preview` serves a visual projection through Vercel's regional CDN with a 15-minute freshness period and stale-while-revalidate. Its Render upstream reads an already-committed runner snapshot in memory, without starting a world or querying Supabase. No additional checkpoint rows are created. The browser accepts a preview for the matching world only and follows the authoritative WebSocket snapshot when connected.
+
+Set the public GitHub Actions repository variables `BACKEND_URL` and `FRONTEND_URL` to the Render and Vercel production URLs. The existing ten-minute keep-alive workflow also warms the preview cache. CDN cache residency and workflow timing are best effort. The static fallback is accepted for up to 24 hours and is labeled as a saved checkpoint until live state arrives.
+
 ## 1. Prepare a GitHub repository
 
 Create a private repository on GitHub. From the project root, initialize Git if needed, then commit the source and push to that repository. Check that .env, apps/web/.env, .env.oracle, logs and .venv are excluded. Do not commit credentials. Vercel can import a private personal repository.

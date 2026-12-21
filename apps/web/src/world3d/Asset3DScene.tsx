@@ -93,13 +93,13 @@ function FrameStats({ onFps }: { onFps: (fps: number) => void }) {
 
 const MODES: [CameraMode, string, string][] = [['overview', 'Survey', '1'], ['follow', 'Follow', '2'], ['center', 'Inspect', '3']];
 
-export function Asset3DScene({ assets, historical }: { assets: Assets; historical?: WorldStateDTO }) {
+export function Asset3DScene({ assets, historical, visible = true }: { assets: Assets; historical?: WorldStateDTO; visible?: boolean }) {
   const liveMap = useWorldStore(s => s.map), liveSettlements = useWorldStore(s => s.settlements);
   const map = historical?.map ?? liveMap, settlements = historical?.settlements ?? liveSettlements;
   const mode = useViewStore(s => s.cameraMode), setMode = useViewStore(s => s.setCameraMode);
   const selected = useWorldStore(s => s.selectedCitizenId), livePlaces = useWorldStore(s => s.places), liveRoads = useWorldStore(s => s.roads);
   const places = historical?.places ?? livePlaces, roads = historical?.roads ?? liveRoads;
-  const signature = map ? `${map.width}:${map.height}:${map.terrain.join('')}:${settlements.map(s => s.pos).join(',')}:${places.map(p => p.pos).join(',')}:${roads.length}:${roads.reduce((a, r) => a + r.length, 0)}` : '';
+  const signature = useMemo(() => map ? JSON.stringify([map.width, map.height, map.terrain, settlements.map(s => [s.id, s.pos]), places.map(p => [p.id, p.pos, p.kind]), roads]) : '', [map, settlements, places, roads]);
   const built = useMemo(() => {
     if (!map) return null;
     const pads: { x: number; z: number; r: number }[] = settlements.map(s => ({ x: s.pos % map.width + .5 - map.width / 2, z: Math.floor(s.pos / map.width) + .5 - map.height / 2, r: 4.6 }));
@@ -121,13 +121,13 @@ export function Asset3DScene({ assets, historical }: { assets: Assets; historica
   const [landmark, setLandmark] = useState('');
   useEffect(() => { setLayer('terrain'); setLandmark(''); }, [historical?.tick, signature]);
   const bloom = useRef<BloomEffect | null>(null), placeLabels = useRef(new Map<number, HTMLDivElement>()), controls = useRef<CamHandle | null>(null), labels = useRef(new Map<number, HTMLDivElement>()), host = useRef<HTMLDivElement>(null);
-  if (!map || !field) return <div className="map-wrap scene-loading">Generating the terrain surface…</div>;
+  if (!map || !field) return <div className="map-wrap scene-loading">Connecting to the civilization…</div>;
   const span = Math.max(map.width, map.height);
 
   const env = assets.manifest.environment;
   return <div className="world-explorer" ref={host}>
     <div className="map-wrap scene-3d scene-asset">
-    <Canvas shadows={{ type: THREE.PCFShadowMap }} camera={{ fov: 42, near: .05, far: 3000, position: [span * .6, span * .8, span * .8] }} dpr={[1, 1.75]} gl={{ antialias: true, alpha: false, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: .95 }}>
+    <Canvas frameloop={visible ? 'always' : 'never'} shadows={{ type: THREE.PCFShadowMap }} camera={{ fov: 42, near: .05, far: 3000, position: [span * .6, span * .8, span * .8] }} dpr={[1, 1.75]} gl={{ antialias: true, alpha: false, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: .95 }}>
       <fogExp2 attach="fog" args={[FOG_COLOR, .0030]} />
       <Environment hdr={env.hdr} intensity={env.intensity} />
       <DayNight envIntensity={env.intensity} />
@@ -136,13 +136,13 @@ export function Asset3DScene({ assets, historical }: { assets: Assets; historica
       <OceanLayer field={field} />
       {!plan && <Roads settlements={settlements} field={field} />}
       <Vegetation field={field} settlements={settlements} assets={assets} clear={plan?.clear} />
-      {plan && <Civic3D plan={plan} places={places} assets={assets} />}
+      {plan && <Civic3D plan={plan} assets={assets} />}
       <Settlements3D settlements={settlements} field={field} assets={assets} />
       <Landmarks field={field} settlements={settlements} assets={assets} clear={plan?.clear} />
       <CitizenLayer field={field} assets={assets} snapshot={historical?.citizens} trails={layer === 'paths'} />
       {layer === 'resources' && <ResourceMarkers map={map} field={field} />}
       {['wealth','crime','density','happiness'].includes(layer) && <CivicHeatmap field={field} layer={layer} historicalCitizens={historical?.citizens} historicalReports={historical?.reports}/>}
-      <CameraRig3D span={span} controls={controls} />
+      <CameraRig3D span={span} controls={controls} visible={visible} />
       <LabelProjection field={field} settlements={settlements} labels={labels} />
       {plan && <PlaceProjection plan={plan} labels={placeLabels} />}
       <FrameStats onFps={setFps} />

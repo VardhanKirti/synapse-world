@@ -6,6 +6,8 @@ import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-quer
 import { api, researchApi, timelineApi, type MetricsOut } from './api';
 import { useWorldStore } from './store';
 import { useWorldStream } from './useWorldStream';
+import { saveWorldCache } from './worldCache';
+import { WorldPreview } from './WorldPreview';
 const WorldScene3D = lazy(() => import('./world3d/WorldRenderer').then(m => ({ default: m.WorldScene3D })));
 import { useViewStore } from './world3d/viewStore';
 const IntelligenceStudio = lazy(() => import('./IntelligenceStudio').then(m => ({ default: m.IntelligenceStudio })));
@@ -38,10 +40,10 @@ function Console(){
   }
  },[worldId]); useWorldStream(worldId);const store=useWorldStore();const {citizens,settlements,selectedCitizenId,tick,connectionStatus,events}=store;
  useEffect(()=>{const v=useViewStore.getState();if(view==="World"&&selectedCitizenId!==null&&v.cameraMode!=="follow")setDock("Citizen")},[selectedCitizenId]);
- const world=useQuery({queryKey:['world',worldId],queryFn:()=>api.getWorld(worldId!),enabled:!!worldId,refetchInterval:2500});
- const metrics=useQuery({queryKey:['metrics',worldId],queryFn:()=>api.getMetrics(worldId!),enabled:!!worldId&&view==='World',refetchInterval:view==='World'?2000:false});
- const state=useQuery({queryKey:['state',worldId],queryFn:()=>researchApi.state(worldId!),enabled:!!worldId&&view!=='Experiments',refetchInterval:view!=='Experiments'?3000:false});
- useEffect(()=>{if(state.data&&state.data.tick>=useWorldStore.getState().tick){const d=state.data;useWorldStore.getState().applySnapshot(d.tick,d.map,d.citizens,d.settlements,d as never)}},[state.data]);
+ const world=useQuery({queryKey:['world',worldId],queryFn:()=>api.getWorld(worldId!),enabled:!!worldId,refetchInterval:15000});
+ const metrics=useQuery({queryKey:['metrics',worldId],queryFn:()=>api.getMetrics(worldId!),enabled:!!worldId&&view==='World',refetchInterval:view==='World'?5000:false});
+ const state=useQuery({queryKey:['state',worldId],queryFn:()=>researchApi.state(worldId!),enabled:!!worldId&&view!=='Experiments',refetchInterval:view!=='Experiments'?5000:false});
+ useEffect(()=>{const current=useWorldStore.getState();if(worldId&&current.worldId===worldId&&state.data){const d=state.data;saveWorldCache(worldId,d);if(d.tick>=current.tick)current.applySnapshot(d.tick,d.map,d.citizens,d.settlements,d)}},[state.data,worldId]);
  const historical=useQuery({queryKey:["checkpoint",worldId,checkpointTick],queryFn:()=>timelineApi.checkpoint(worldId!,checkpointTick),enabled:!!worldId&&checkpointTick>=0&&preview});
  const checkpoints=useQuery({queryKey:["checkpoints",worldId],queryFn:()=>timelineApi.checkpoints(worldId!),enabled:!!worldId&&(dock==="Timeline"||preview||playing),refetchInterval:(dock==="Timeline"||preview||playing)?10000:false});
  const labels=useQuery({queryKey:["checkpoint-labels",worldId],queryFn:()=>timelineApi.labels(worldId!),enabled:!!worldId&&dock==="Timeline",refetchInterval:dock==="Timeline"?10000:false});
@@ -82,11 +84,11 @@ function Console(){
  return <div className="shell"><header className="top product-top">
    <button className="brand product-brand" onClick={()=>navigate("World")} aria-label="Synapse World home"><BrandMark className="product-mark"/><span><strong>Synapse<span>World</span></strong><small>Civilization research laboratory</small></span></button>
    <nav className="nav product-nav" aria-label="Main navigation">{navigation.map(([id,label,icon],index)=><button key={id} aria-keyshortcuts={`Alt+${index+1}`} title={`${label} · Alt+${index+1}`} aria-current={view===id?"page":undefined} className={view===id?"active":""} onClick={()=>navigate(id)}><Icon name={icon} size={17}/><span>{label}</span></button>)}</nav>
-   <div className="product-status" role="status"><i className={worldId&&connectionStatus==="open"&&world.data?.status!=="paused"?"live":""}/><span>{worldId?(world.data?.status==="paused"?"Paused":connectionStatus==="open"?"Live civilization":connectionStatus):"Ready"}</span></div>
+   <div className="product-status" role="status"><i className={worldId&&connectionStatus==="open"&&world.data?.status!=="paused"?"live":""}/><span>{worldId?(connectionStatus==="open"?(world.data?.status==="paused"?"Paused":"Live civilization"):store.previewSavedAt!==null?"Saved checkpoint · Connecting live":store.map?"Last available world · Reconnecting":"Connecting to world"):"Ready"}</span></div>
  </header>
  {error&&<p className="error">{error}</p>}
- {view==='World'&&<main className="world-stage">
-  {worldId?<Suspense fallback={<div className="scene-loading">Loading world…</div>}><WorldScene3D historical={preview?historical.data:undefined}/></Suspense>:<div className="world-launch"><h2>World offline</h2><p>The live view will be available when a world is connected.</p></div>}
+ <main className="world-stage" hidden={view!=="World"}>
+  {worldId?<Suspense fallback={<WorldPreview/>}><WorldScene3D visible={view==="World"} historical={preview?historical.data:undefined}/></Suspense>:<div className="world-launch"><h2>World offline</h2><p>The live view will be available when a world is connected.</p></div>}
   {worldId&&<div className="world-hud"><div><div className="eyebrow">{preview?'Historical checkpoint':worldId?'Expedition in progress':'World laboratory'}</div><h2>{preview?`Tick ${checkpointTick}`:'World overview'}</h2><span className="muted">{worldId?`Seed ${world.data?.seed??'...'} · ${settlements.length} settlements`:'Choose your initial conditions'}</span></div>{worldId&&<ClockChip tick={tick}/>}{worldId&&<div className="world-ticker"><span><b>{num(m?.alive)}</b> citizens</span><span><b>{m?.avg_health_pct??'—'}%</b> vitality</span><span><b>{tick}</b> tick</span><PlaybackControls paused={world.data?.status==="paused"} speed={world.data?.speed??1} onPause={pause} onSpeed={changeSpeed}/></div>}</div>}
   {worldId&&<div className="command-dock" role="navigation" aria-label="World tools">{[['Environment','⚡','Intervene'],['Citizen','◎','Agents'],['Social','✉','Social'],['Civilization','▣','Civic'],['Timeline','◷','Timeline'],['Telemetry','▥','Telemetry'],['Journal','≡','Journal']].map(([id,icon,label])=><button key={id} aria-expanded={dock===id} aria-controls={dock===id?"world-tool-panel":undefined} className={dock===id?'active':''} disabled={!worldId} onClick={()=>{setReturnTo(null);setDock(d=>d===id?null:id)}}><span>{icon}</span>{label}</button>)}</div>}
   {dock&&<section className="command-sheet" id="world-tool-panel" aria-label={`${dock} workspace`}><div className="sheet-grip"/><div className="sheet-head"><div><div className="eyebrow">Civilization workspace</div><h2>{dock==='Environment'?'Alter the environment':dock==='Citizen'?'Citizen dossier':dock==='Social'?'Social life & town watch':dock==='Timeline'?'Timeline & checkpoints':dock==='Telemetry'?'Civilization telemetry':dock==='Civilization'?'Economy & governance':'Expedition journal'}</h2></div><button onClick={()=>setDock(null)} className="close-sheet" aria-label="Close workspace">×</button></div>
@@ -115,7 +117,7 @@ function Console(){
 
   </section>}
 
- </main>}
+ </main>
  {visitedIntelligence&&<div className="product-workspace" hidden={view!=="Intelligence"}><IntelligenceStudio key={worldId??"uninitialized"} worldId={worldId} citizens={state.data?.citizens??live} tick={state.data?.tick??tick} initialSection={intelligenceSection} navigationRequest={navigationRequest} visible={view==="Intelligence"} onWorld={()=>navigate("World")}/></div>} 
  {visitedExperiments&&<div className="product-workspace" hidden={view!=="Experiments"}><ExperimentStudio worldId={worldId}/></div>}
  </div>

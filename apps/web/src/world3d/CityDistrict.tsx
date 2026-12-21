@@ -70,7 +70,7 @@ function Pavements({ plan }: { plan: Plan }) {
 }
 
 /** Overhead transmission lines: lattice pylons from the substation to every village, with sagging wires. */
-export function PowerGrid({ plan, assets, bs }: { plan: Plan; assets: Assets; bs: number }) {
+export function PowerGrid({ plan, assets, bs }: { plan: Pick<Plan, 'pylonLines'>; assets: Assets; bs: number }) {
   const S = bs * 1.25;
   const { transforms, wires } = useMemo(() => {
     const transforms: THREE.Matrix4[] = [], pos: number[] = [];

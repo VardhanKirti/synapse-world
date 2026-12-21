@@ -7,6 +7,9 @@
   overflow: visible;
   background: #18272b;
 }
+.world-stage[hidden] { display: none; }
+.world-preview { min-height: 45vh; padding: 24px; align-content: center; gap: 12px; }
+.world-preview canvas { max-width: 100%; max-height: 48vh; width: auto; height: auto; image-rendering: pixelated; }
 .world-stage > .world-hud, .world-stage > .command-sheet, .world-stage > .command-dock,
 .world-stage > .world-launch, .world-stage > .map-wrap {
   position: static;

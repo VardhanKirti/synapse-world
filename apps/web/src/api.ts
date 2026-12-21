@@ -48,7 +48,7 @@ export interface BudgetOut {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
-  headers.set("Content-Type", "application/json");
+  if (init?.body != null) headers.set("Content-Type", "application/json");
   if (init?.method === "POST") {
     const token = sessionStorage.getItem("synapse-mutation-token");
     if (token) headers.set("Authorization", `Bearer ${token}`);

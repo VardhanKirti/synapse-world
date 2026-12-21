@@ -22,6 +22,7 @@ interface WorldStore {
   settlements: SettlementDTO[];
   selectedCitizenId: number | null;
   connectionStatus: ConnectionStatus;
+  previewSavedAt: number | null;
   events: WorldEvent[];
   places: PlaceDTO[];
   roads: number[][];
@@ -30,7 +31,7 @@ interface WorldStore {
 
   setWorldId: (id: string) => void;
   setConnectionStatus: (status: ConnectionStatus) => void;
-  applySnapshot: (tick: number, map: TileMapDTO, citizens: CitizenDTO[], settlements: SettlementDTO[], extras?: Extras) => void;
+  applySnapshot: (tick: number, map: TileMapDTO, citizens: CitizenDTO[], settlements: SettlementDTO[], extras?: Extras, previewSavedAt?: number) => void;
 
   applyCitizenDeltas: (tick: number, citizens: CitizenDelta[]) => void;
   appendEvents: (events: WorldEvent[]) => void;
@@ -45,6 +46,7 @@ export const useWorldStore = create<WorldStore>((set) => ({
   settlements: [],
   selectedCitizenId: null,
   connectionStatus: "connecting",
+  previewSavedAt: null,
   events: [],
   places: [],
   roads: [],
@@ -53,11 +55,11 @@ export const useWorldStore = create<WorldStore>((set) => ({
 
   setWorldId: (id) => set((state) => state.worldId === id ? state : {
     worldId: id, tick: 0, map: null, citizens: {}, settlements: [], selectedCitizenId: null,
-    events: [], places: [], roads: [], chat: [], reports: [], connectionStatus: "connecting",
+    events: [], places: [], roads: [], chat: [], reports: [], connectionStatus: "connecting", previewSavedAt: null,
   }),
   setConnectionStatus: (status) => set({ connectionStatus: status }),
 
-  applySnapshot: (tick, map, citizens, settlements, extras) =>
+  applySnapshot: (tick, map, citizens, settlements, extras, previewSavedAt) =>
     set((state) => {
       // The server nests the life-system fields under `life`; flatten them so the UI reads c.heat, c.stress ...
       const flat = (c: CitizenDTO) => ({ ...c, ...((c.life ?? {}) as object), action: c.decision?.action ?? null }) as LiveCitizen;
@@ -66,6 +68,7 @@ export const useWorldStore = create<WorldStore>((set) => ({
         : state.chat;
       return {
         tick,
+        previewSavedAt: previewSavedAt ?? null,
         map,
         settlements,
         places: extras?.places ?? state.places,
@@ -130,7 +133,7 @@ export function receiveStreamMessage(worldId: string, message: StreamMessage): b
   if (state.worldId !== worldId) return true;
   if (message.type === "resync_required") return false;
   if (message.type === "snapshot") {
-    if (message.tick >= state.tick) {
+    if (state.previewSavedAt !== null || message.tick >= state.tick) {
       state.applySnapshot(message.tick, message.state.map, message.state.citizens, message.state.settlements, message.state);
     }
     return true;

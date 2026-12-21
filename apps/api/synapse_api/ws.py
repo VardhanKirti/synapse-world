@@ -44,6 +44,22 @@ class ConnectionManager:
                 queue.put_nowait({"type": "resync_required"})
 
     async def pump(self, websocket: WebSocket, queue: asyncio.Queue, after_tick: int = -1) -> None:
+        async def wait_for_disconnect() -> None:
+            while (await websocket.receive())["type"] != "websocket.disconnect":
+                pass
+
+        sender = asyncio.create_task(self._send_frames(websocket, queue, after_tick))
+        receiver = asyncio.create_task(wait_for_disconnect())
+        try:
+            done, _ = await asyncio.wait((sender, receiver), return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                task.result()
+        finally:
+            for task in (sender, receiver):
+                task.cancel()
+            await asyncio.gather(sender, receiver, return_exceptions=True)
+
+    async def _send_frames(self, websocket: WebSocket, queue: asyncio.Queue, after_tick: int) -> None:
         while True:
             message = await queue.get()
             if message.get("type") == "delta" and message["tick"] <= after_tick:
