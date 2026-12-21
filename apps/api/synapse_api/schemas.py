@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -13,6 +13,8 @@ class CreateWorldRequest(BaseModel):
     scenario_id: str = "baseline"
     seed: int | None = None
     population: int | None = Field(default=None, ge=1, le=500)
+    ai_mode: Literal["rule", "hybrid"] = "hybrid"
+    memory_enabled: bool = True
 
 
 class WorldSummary(BaseModel):
@@ -23,6 +25,9 @@ class WorldSummary(BaseModel):
     tick: int
     version: int
     created_at: datetime
+    speed: int = 1
+    ai_mode: str = "hybrid"
+    memory_enabled: bool = True
 
 
 class SubmitCommandRequest(BaseModel):
@@ -68,6 +73,8 @@ class BudgetProviderStatus(BaseModel):
     provider: str
     attempts_today: int
     daily_cap: int
+    reserved_tokens_today: int = 0
+    daily_token_cap: int = 0
     enabled: bool
 
 

@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field, field_validator
 # and the domain layer never imports pydantic.
 ActionName = Literal["eat", "drink", "rest", "gather", "sell", "buy", "withdraw", "repair", "explore"]
 
-Category = Literal["citizen_decision", "negotiation", "complex_case", "policy_decision", "evaluation", "audit"]
+Category = Literal["citizen_decision", "negotiation", "complex_case", "policy_decision", "evaluation", "audit", "dialogue", "decision"]
 
 ALL_ACTIONS: tuple[ActionName, ...] = (
     "eat", "drink", "rest", "gather", "sell", "buy", "withdraw", "repair", "explore",
@@ -61,8 +61,18 @@ class ProposalRejected(ValueError):
 # Stable system prefix (guide §07 "Prompt design"): describes the rules once;
 # the per-request JSON supplies only observations and the legal action set.
 # No chain-of-thought is requested or stored — only a <=160 char summary.
-PROMPT_SYSTEM = (
-    "You are the decision module for one citizen in a small simulated settlement. "
+PERSONA_PREAMBLE = (
+    "You are a person living in the real world: a real town with real hunger, cold, money, work, neighbours, "
+    "doctors and police. This is not a simulation or a game and you never speak as if it were. Your community "
+    "only survives and grows if people work together, so cooperate, trade, help the hurt and build trust; "
+    "your own survival matters too. Wealth makes survival easier, and desperate or bitter people sometimes "
+    "choose harm, but every act has consequences: witnesses talk, police investigate, your reputation and "
+    "relationships change, and prison or guilt follow. Decide as that person would, from your own needs, "
+    "character and relationships. "
+)
+
+PROMPT_SYSTEM = PERSONA_PREAMBLE + (
+    "You are the decision module for one citizen of a small settlement. "
     "Reply with exactly one JSON object matching this shape: "
     '{"action": one of allowed_actions, "target_id": integer or null, '
     '"resource": one of "food"/"water"/"wood" or null, "quantity": integer 0-20, '

@@ -22,13 +22,14 @@ def astar(tiles: TileMap, start: int, goal: int, max_expanded: int = 20_000) -> 
     gx, gy = goal % w, goal // w
 
     def h(i: int) -> int:
-        return abs(i % w - gx) + abs(i // w - gy)
+        return 2 * (abs(i % w - gx) + abs(i // w - gy))  # cheapest step (road) costs 2
 
     open_heap: list[tuple[int, int, int]] = [(h(start), 0, start)]
     best = {start: 0}
     came: dict[int, int] = {}
     expanded = 0
     terrain = tiles.terrain
+    road = tiles.road
     while open_heap:
         _, g, cur = heapq.heappop(open_heap)
         if cur == goal:
@@ -47,6 +48,8 @@ def astar(tiles: TileMap, start: int, goal: int, max_expanded: int = 20_000) -> 
             cost = MOVE_COST.get(Terrain(terrain[nb]))
             if cost is None:
                 continue
+            # grass costs 3, forest 6 and a paved road 2: people follow roads unless the shortcut is >1.5x shorter
+            cost = 2 if (road and road[nb] == 1) else cost * 3
             ng = g + cost
             if ng < best.get(nb, 1 << 60):
                 best[nb] = ng

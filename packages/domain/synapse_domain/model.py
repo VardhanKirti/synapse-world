@@ -51,6 +51,15 @@ class Role(StrEnum):
     SCOUT = "scout"
     MEDIATOR = "mediator"
     STEWARD = "steward"
+    # civic professions: they share the labour/trade economy but are dressed and housed by trade
+    TEACHER = "teacher"
+    STUDENT = "student"
+    LAWYER = "lawyer"
+    SHOPKEEPER = "shopkeeper"
+    CHEF = "chef"
+    BANKER = "banker"
+    DOCTOR = "doctor"
+    POLICE = "police"
 
 
 class Action(StrEnum):
@@ -63,6 +72,10 @@ class Action(StrEnum):
     WITHDRAW = "withdraw"
     REPAIR = "repair"
     EXPLORE = "explore"
+    WORK = "work"          # staff a workplace (school, bank, hospital ...)
+    SERVICE = "service"    # use a place: meal, shop, loan, repay
+    RESCUE = "rescue"      # carry a wounded citizen to hospital
+    PATROL = "patrol"      # police: respond to / pursue a case
 
 
 @dataclass(slots=True)
@@ -73,6 +86,7 @@ class TileMap:
     stock: list[int]
     capacity: list[int]
     version: int = 0
+    road: list[int] = field(default_factory=list)  # 1 where a paved road runs (derived from WorldState.roads)
 
     def idx(self, x: int, y: int) -> int:
         return y * self.width + x
@@ -82,6 +96,9 @@ class TileMap:
 
     def in_bounds(self, x: int, y: int) -> bool:
         return 0 <= x < self.width and 0 <= y < self.height
+
+    def on_road(self, idx: int) -> bool:
+        return bool(self.road) and self.road[idx] == 1
 
     def walkable(self, idx: int) -> bool:
         return self.terrain[idx] in WALKABLE
@@ -118,6 +135,9 @@ class Traits:
     caution: int
     sociability: int
     thrift: int
+    morality: int = 60      # conscience: high = reluctant to harm others
+    compassion: int = 50    # likelihood of helping strangers
+    aggression: int = 30    # willingness to use force
 
 
 @dataclass(slots=True)
@@ -133,6 +153,8 @@ class Plan:
     quantity: int = 0
     work_left: int = 0
     progress: int = 0
+    place_id: int | None = None
+    target_id: int | None = None  # citizen id (rescue victim, suspect ...)
     then: "Plan | None" = None
 
 
@@ -188,6 +210,29 @@ class Offer:
 
 
 @dataclass(slots=True)
+class Relation:
+    """One citizen's view of another. affinity -1000..1000, trust/familiarity 0..1000."""
+
+    affinity: int = 0
+    trust: int = 100
+    familiarity: int = 0
+    last_tick: int = 0
+
+
+@dataclass(slots=True)
+class Place:
+    """A civic building the simulation actually uses (people walk to it, staff it, use it)."""
+
+    id: int
+    kind: str  # hospital police school bank courthouse shop restaurant office power
+    name: str
+    pos: int  # walkable tile at the entrance
+    settlement_id: int  # nearest settlement (its treasury pays wages / receives fees)
+    owner_id: int | None = None
+    revenue: int = 0
+
+
+@dataclass(slots=True)
 class Citizen:
     id: int
     name: str
@@ -209,6 +254,45 @@ class Citizen:
     failures: int = 0  # consecutive failed plans (novelty trigger later)
     directive: Directive | None = None
     pending_offer: Offer | None = None
+    # ---- life systems -------------------------------------------------------------
+    gender: str = "m"
+    heat: int = 600            # body warmth 0..1000 (600 comfortable)
+    stress: int = 150          # 0..1000
+    reputation: int = 500      # 0..1000, public standing
+    skill: int = 0             # 0..1000, grows with schooling, boosts yield and pay
+    wound_until: int = 0       # >0: bleeding; dies at this tick unless treated
+    treat_at: int = 0          # tick the hospital finishes treating this patient
+    in_care_until: int = 0
+    starving: int = 0          # ticks spent badly hungry (decays when fed)
+    parched: int = 0
+    exposed: int = 0
+    work_streak: int = 0
+    jailed_until: int = 0
+    carried_by: int | None = None
+    workplace: int | None = None
+    debt: int = 0
+    debt_tick: int = 0
+    warm_until: int = 0
+    wanted: bool = False
+    crimes: int = 0
+    last_collapse: int = -10_000
+    death_cause: str = ""
+    killed_by: int | None = None
+    last_chat: int = -10_000
+    thought: str = ""          # latest inner monologue (free-form, from the AI layer)
+    thought_tick: int = 0
+    relations: dict[int, Relation] = field(default_factory=dict)
+    news: list[dict] = field(default_factory=list)       # things this person has seen or heard
+    intent: dict | None = None                           # free-will proposal from the AI layer
+    ambition: str = ""
+    career_goal: str = ""
+    savings_target: int = 0
+    savings: int = 0
+    loyalty: int = 500
+    days_unemployed: int = 0
+    daily_earnings: int = 0
+    last_work_tick: int = -1
+    decided: dict[int, int] = field(default_factory=dict)  # wounded id -> tick of my decision about them
 
     def carried(self) -> int:
         return sum(self.inventory[r] for r in RESOURCES)
@@ -256,7 +340,15 @@ class WorldState:
     initial_totals: dict[Resource, int] = field(default_factory=lambda: {r: 0 for r in RESOURCES})
     initial_credits: int = 0
     scheduled: list[dict] = field(default_factory=list)
+    places: list[Place] = field(default_factory=list)
+    roads: list[list[int]] = field(default_factory=list)  # polylines of tile indices
+    chat: list[dict] = field(default_factory=list)        # bounded conversation log
+    reports: list[dict] = field(default_factory=list)     # police cases
+    next_id: int = 1                                      # ids for news / reports / chat
+    dilemmas: list[dict] = field(default_factory=list)    # decisions delegated to an AI chooser
+    decision_ttl: int = 0                                 # ticks a dilemma waits for an answer; 0 = delegation off
     counters: dict[str, int] = field(default_factory=dict)
+    society_version: int = 0  # legacy snapshots retain their original simulation rules
 
     def settlement(self, sid: int) -> Settlement:
         return self.settlements[sid]

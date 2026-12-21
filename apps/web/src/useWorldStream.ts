@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { api } from "./api";
-import { useWorldStore } from "./store";
+import { receiveStreamMessage, useWorldStore } from "./store";
 import type { StreamMessage } from "./types";
 
 const RECONNECT_BASE_MS = 500;
@@ -11,14 +11,13 @@ const RECONNECT_MAX_MS = 8000;
  * exponential-backoff-with-jitter reconnect and a full resync (new socket,
  * fresh snapshot) on a server-initiated resync-required or a drop. */
 export function useWorldStream(worldId: string | null) {
-  const applySnapshot = useWorldStore((s) => s.applySnapshot);
-  const applyCitizenDeltas = useWorldStore((s) => s.applyCitizenDeltas);
-  const appendEvents = useWorldStore((s) => s.appendEvents);
   const setConnectionStatus = useWorldStore((s) => s.setConnectionStatus);
   const attemptRef = useRef(0);
 
   useEffect(() => {
     if (!worldId) return;
+    useWorldStore.getState().setWorldId(worldId);
+    attemptRef.current = 0;
     let cancelled = false;
     let socket: WebSocket | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -29,27 +28,27 @@ export function useWorldStream(worldId: string | null) {
       socket = new WebSocket(api.streamUrl(worldId));
 
       socket.onopen = () => {
+        if (cancelled) return;
         attemptRef.current = 0;
         setConnectionStatus("open");
       };
 
       socket.onmessage = (event) => {
-        const message = JSON.parse(event.data) as StreamMessage;
-        if (message.type === "snapshot") {
-          applySnapshot(message.tick, message.state.map, message.state.citizens, message.state.settlements);
-        } else if (message.type === "delta") {
-          applyCitizenDeltas(message.tick, message.citizens);
-          appendEvents(message.events);
-        } else if (message.type === "resync_required") {
+        if (cancelled || useWorldStore.getState().worldId !== worldId) return;
+        try {
+          const message = JSON.parse(event.data) as StreamMessage;
+          if (!receiveStreamMessage(worldId, message)) socket?.close();
+        } catch {
           socket?.close();
         }
       };
 
-      socket.onerror = () => setConnectionStatus("error");
+      socket.onerror = () => { if (!cancelled) setConnectionStatus("error"); };
 
-      socket.onclose = () => {
+      socket.onclose = (event) => {
         if (cancelled) return;
         setConnectionStatus("closed");
+        if (event.code === 4404) return;
         const delay = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * 2 ** attemptRef.current) * (0.75 + Math.random() * 0.5);
         attemptRef.current += 1;
         timer = setTimeout(connect, delay);
@@ -62,5 +61,5 @@ export function useWorldStream(worldId: string | null) {
       if (timer) clearTimeout(timer);
       socket?.close();
     };
-  }, [worldId, applySnapshot, applyCitizenDeltas, appendEvents, setConnectionStatus]);
+  }, [worldId, setConnectionStatus]);
 }

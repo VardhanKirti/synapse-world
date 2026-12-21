@@ -29,6 +29,13 @@ TRUST_THRESHOLD = 2
 # and retrieval noise for no benefit. Each entry maps a kind to
 # (text_template, base_importance); payload fields fill the template.
 TEMPLATES: dict[str, tuple[str, int]] = {
+    "career_changed": ("became a {role}", 650),
+    "business_opened": ("opened a business at place {place_id}", 800),
+    "leader_elected": ("was elected leader of settlement {settlement_id}", 900),
+    "public_relief": ("received {amount} public assistance credits", 500),
+    "savings_goal_reached": ("achieved a savings milestone of {amount} credits", 650),
+    "loan_granted": ("borrowed {amount} credits", 450),
+
     "citizen_died": ("citizen {citizen_id} died (cause: {cause})", 1000),
     "plan_failed": ("failed to {action} while trying to {purpose} ({consecutive} times in a row)", 300),
     "sold": ("sold {quantity} {resource} at settlement {settlement_id} for {credits} credits", 200),
@@ -201,3 +208,26 @@ async def retrieve(
     rows = (await session.execute(select(Memory).where(Memory.id.in_(ordered_ids)))).scalars().all()
     by_id = {r.id: r for r in rows}
     return [by_id[mid] for mid in ordered_ids if mid in by_id]
+
+
+async def checkpoint_intelligence(session: AsyncSession, world_id: uuid.UUID) -> dict:
+    """Capture memory and trade counters at the same transaction boundary as a snapshot."""
+    memories = (await session.scalars(select(Memory).where(Memory.world_id == world_id))).all()
+    counters = (await session.scalars(select(TrustCounter).where(TrustCounter.world_id == world_id))).all()
+    return {
+        "memories": [
+            dict(citizen_id=m.citizen_id, tick=m.tick, text=m.text, importance=m.importance,
+                 embedding=list(map(float, m.embedding)) if m.embedding is not None else None,
+                 source_event_seq=m.source_event_seq, kind=m.kind, subject_id=m.subject_id)
+            for m in memories
+        ],
+        "trust": [dict(citizen_id=c.citizen_id, partner_id=c.partner_id,
+                       successful_trades=c.successful_trades) for c in counters],
+    }
+
+
+async def restore_checkpoint_intelligence(session: AsyncSession, world_id: uuid.UUID, intelligence: dict) -> None:
+    for memory in intelligence.get("memories", []):
+        session.add(Memory(world_id=world_id, **memory))
+    for counter in intelligence.get("trust", []):
+        session.add(TrustCounter(world_id=world_id, **counter))

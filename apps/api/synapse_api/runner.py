@@ -20,14 +20,17 @@ from collections.abc import Awaitable, Callable
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from synapse_domain import Command as DomainCommand, Engine, from_dict, state_hash
+from synapse_domain.clock import clock_dict
 from synapse_domain.serialize import to_dict
 
 from . import repo
+from .ai.decisions import DecisionOrchestrator
+from .ai.dialogue import DialogueOrchestrator
 from .ai.gateway import build_providers
 from .ai.orchestrator import DeliberationOrchestrator
 from .config import settings
 from .memory.embedder import build_embedder
-from .memory.store import embed_pending, generate_memories, generate_semantic_facts
+from .memory.store import checkpoint_intelligence, embed_pending, generate_memories, generate_semantic_facts
 from .retention import prune_world
 
 logger = logging.getLogger("synapse.runner")
@@ -47,7 +50,11 @@ class WorldRunner:
         self._lock_session: AsyncSession | None = None
         self.engine: Engine | None = None
         self.running = False
+        self.committed_snapshot: dict | None = None
+        self.speed = 1
         self._ai = DeliberationOrchestrator(sessionmaker, build_providers)
+        self.dialogue = DialogueOrchestrator(sessionmaker, build_providers)
+        self.decisions = DecisionOrchestrator(sessionmaker, build_providers)
         self._ai_tasks: set[asyncio.Task] = set()
 
     async def start(self) -> bool:
@@ -70,6 +77,7 @@ class WorldRunner:
             if world is not None and world.tick > snap.tick:
                 await self._catch_up(session, snap.tick, world.tick)
 
+        self.committed_snapshot = to_dict(self.engine.state)
         self.running = True
         self._task = asyncio.create_task(self._loop(), name=f"world-runner-{self.world_id}")
         return True
@@ -119,7 +127,7 @@ class WorldRunner:
         try:
             while self.running:
                 await self._tick_once()
-                await asyncio.sleep(settings.tick_interval_seconds)
+                await asyncio.sleep(settings.tick_interval_seconds / self.speed)
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -132,16 +140,20 @@ class WorldRunner:
             world = await repo.get_world(session, self.world_id)
             if world is None or world.status == "paused":
                 return
+            self.speed = world.config.get("speed", 1)
+            memory_enabled = world.config.get("memory_enabled", True)
+            hybrid = world.config.get("ai_mode", "hybrid") == "hybrid"
             due = await repo.claim_due_commands(session, self.world_id)
             domain_commands = [
                 DomainCommand(seq=i, kind=c.kind, params=c.params) for i, c in enumerate(due)
             ]
             events = self.engine.step(domain_commands)
             await repo.append_events(session, self.world_id, events)
-            for memory in generate_memories(self.world_id, events):
-                session.add(memory)
-            await generate_semantic_facts(session, self.world_id, events)
-            await embed_pending(session, build_embedder())
+            if memory_enabled:
+                for memory in generate_memories(self.world_id, events):
+                    session.add(memory)
+                await generate_semantic_facts(session, self.world_id, events)
+                await embed_pending(session, build_embedder())
 
             # Correlate command_applied/command_rejected events back to the
             # originating DB row via the command_seq the engine stamped on.
@@ -159,6 +171,7 @@ class WorldRunner:
             await repo.update_world_progress(session, self.world_id, state.tick, state.version)
             if state.tick % settings.snapshot_every_ticks == 0:
                 snap_dict = to_dict(state)
+                snap_dict["checkpoint_intelligence"] = await checkpoint_intelligence(session, self.world_id)
                 await repo.save_snapshot(session, self.world_id, state.tick, state.next_seq - 1, snap_dict, state_hash(state))
                 await repo.upsert_citizens(session, self.world_id, state.tick, snap_dict["citizens"])
                 # Pruning right after a fresh snapshot (not every tick) keeps
@@ -166,12 +179,19 @@ class WorldRunner:
                 # commands actually become safe to discard (retention.py).
                 await prune_world(session, self.world_id, state.tick)
             await session.commit()
+            self.committed_snapshot = to_dict(state)
 
         # Scheduling deliberation after the session commits (not inside it)
         # keeps this call strictly synchronous from the tick loop's point of
         # view: it only ever creates background tasks, never awaits a
         # provider round trip, so tick cadence never depends on AI latency.
-        for task in self._ai.maybe_trigger(self.engine.state, self.world_id):
+        if not hybrid:
+            ai_tasks = ()
+        else:
+            ai_tasks = (*self._ai.maybe_trigger(self.engine.state, self.world_id),
+                     *self.dialogue.maybe_trigger(self.engine.state, self.world_id),
+                     *self.decisions.maybe_trigger(self.engine.state, self.world_id))
+        for task in ai_tasks:
             self._ai_tasks.add(task)
             task.add_done_callback(self._ai_tasks.discard)
 
@@ -183,7 +203,14 @@ class WorldRunner:
         # citizens; real diffing/compaction is a Phase 4 concern if this
         # becomes a bandwidth problem at higher populations.
         citizens = [
-            {"id": c.id, "pos": c.pos, "alive": c.alive, "action": c.plan.action.value if c.plan else None}
+            {
+                "id": c.id, "pos": c.pos, "alive": c.alive, "action": c.plan.action.value if c.plan else None,
+                "purpose": c.plan.purpose if c.plan else None,
+                "health": c.health, "hunger": c.hunger, "thirst": c.thirst, "energy": c.energy, "heat": c.heat,
+                "stress": c.stress, "reputation": c.reputation, "credits": c.credits,
+                "wounded": c.wound_until > 0, "wound_until": c.wound_until, "jailed": c.jailed_until > self.engine.state.tick,
+                "wanted": c.wanted, "carried_by": c.carried_by,
+            }
             for c in self.engine.state.citizens
         ]
         await self._broadcast(
@@ -193,6 +220,7 @@ class WorldRunner:
                 "tick": self.engine.state.tick,
                 "version": self.engine.state.version,
                 "events": [e.to_dict() for e in events],
+                "clock": clock_dict(self.engine.state.tick),
                 "citizens": citizens,
             },
         )

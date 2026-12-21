@@ -12,21 +12,60 @@ the attached engineering guide). Phase plan and status:
 
 ## Status
 
-**Phases 1–2 of 5 done.** The deterministic world engine, Postgres
-persistence, FastAPI command/query API, world runner (with crash-recovery
-replay), WebSocket stream, and a React/PixiJS vertical slice are all
-implemented and tested. No AI layer yet — see `ROADMAP.md`, including two
-things only Vardhan can verify from this session: the Docker build
-(`docker compose up --build`, unverified in the sandbox this was built in)
-and the frontend's actual on-screen appearance (never rendered in a
-browser from that sandbox).
+The simulator includes a deterministic offline society, civic services and daily
+schedules, budget-constrained AI decisions and conversations, persistent
+episodic and semantic memory, a React/Three.js 3D world, research studios,
+and checkpoint branching.
+
+See [PROGRESS.md](PROGRESS.md) for verification and outstanding work. The
+PostgreSQL integration suite requires an isolated test database.
+
+### Inference and deployment access
+
+All inference categories share each provider's rolling 24-hour call and
+reserved-token budget. Dialogue may consume at most one-third of either
+provider budget, with local fallback conversations when the quota is exhausted.
+Reservations are conservative token estimates charged before sending. The ledger
+records provider-reported token usage when supplied and charges at least the
+reserved amount (or the reported amount, if larger).
+
+Use `PROVIDER_DAILY_CALL_CAPS` and `PROVIDER_DAILY_TOKEN_CAPS` (JSON objects) to
+configure per-provider quotas. Paid Claude inference additionally requires a
+positive spend cap and a conservative price ceiling per million tokens. For deployed instances, set `REQUIRE_MUTATION_AUTH=true`
+and `MUTATION_API_TOKEN` to a private token. The browser prompts for the token
+when a protected mutation receives HTTP 401.
+
+## Civilization features
+
+New worlds have individual ambitions, savings targets, career progression,
+public elections and policy, income taxes and relief, business ownership,
+civic staffing incentives, relationship groups, and trade/rivalry between
+settlements. Resources and credits are conserved, including savings and public
+spending. Existing worlds continue using their prior simulation rules for
+recovery compatibility.
+
+The world tools expose citizen follow and history, civic building inspection,
+wealth/crime/density/wellbeing overlays, pause and 1×/5×/10× speed, event
+navigation, named checkpoints and checkpoint playback. Create matched rule or
+hybrid worlds with memory on/off to collect recorded comparisons without
+additional inference. The Civilization Studies tab runs paired-seed personality,
+scarcity, taxation, and scalability experiments completely offline.
+
+### Isolated Supabase integration tests
+
+The API test suite supports `TEST_DATABASE_ADMIN_URL` for a PostgreSQL role
+with database creation privileges. It creates a random `synapse_test_*`
+database, migrates it, resets its own tables between tests, and drops it in
+fixture teardown. The fixture disables real AI keys and the live deployment's
+mutation-token requirement. For tests, use the direct PostgreSQL endpoint with
+pgvector, rather than a transaction pooler.
 
 ## Repository layout
 
 ```
 packages/domain/synapse_domain/   deterministic simulation rules (no deps)
 apps/api/synapse_api/             FastAPI app, Postgres persistence, world runner
-apps/web/                         React + TypeScript + PixiJS UI
+apps/web/                         React + TypeScript + Three.js UI
 tests/domain/, tests/api/         unit/property/determinism tests; integration tests (real Postgres)
 docs/                             engineering blueprint, architecture notes, ADRs
 infra/                            docker-compose init scripts

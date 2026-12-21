@@ -22,8 +22,8 @@ class ScenarioConfig:
     goal: str
     seed: int = 42
     population: int = 12
-    width: int = 64
-    height: int = 64
+    width: int = 96
+    height: int = 96
     regen_food: int = 8  # world-level units per regen period
     regen_water: int = 10
     regen_wood: int = 6

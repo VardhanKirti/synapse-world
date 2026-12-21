@@ -13,7 +13,9 @@ from .model import (
     Directive,
     Environment,
     Offer,
+    Place,
     Plan,
+    Relation,
     Resource,
     Role,
     Settlement,
@@ -103,6 +105,8 @@ def _plan(p: Plan | None) -> dict[str, Any] | None:
         "quantity": p.quantity,
         "work_left": p.work_left,
         "progress": p.progress,
+        "place_id": p.place_id,
+        "target_id": p.target_id,
         "then": _plan(p.then),
     }
 
@@ -122,14 +126,43 @@ def _unplan(d: dict[str, Any] | None) -> Plan | None:
         quantity=d["quantity"],
         work_left=d["work_left"],
         progress=d["progress"],
+        place_id=d.get("place_id"),
+        target_id=d.get("target_id"),
         then=_unplan(d["then"]),
     )
+
+
+LIFE_FIELDS = (
+    "gender", "heat", "stress", "reputation", "skill", "wound_until", "treat_at", "in_care_until", "starving",
+    "parched", "exposed", "work_streak", "jailed_until", "carried_by", "workplace", "debt", "debt_tick",
+    "warm_until", "wanted", "crimes", "last_collapse", "death_cause", "killed_by", "last_chat", "intent", "thought", "thought_tick",
+    "ambition", "career_goal", "savings_target", "savings", "loyalty", "days_unemployed", "daily_earnings", "last_work_tick",
+)
+
+
+def _life(c: Citizen) -> dict[str, Any]:
+    out: dict[str, Any] = {k: getattr(c, k) for k in LIFE_FIELDS}
+    out["intent"] = dict(c.intent) if c.intent else None
+    out["relations"] = {str(k): [r.affinity, r.trust, r.familiarity, r.last_tick] for k, r in sorted(c.relations.items())}
+    out["news"] = [dict(n) for n in c.news]
+    out["decided"] = {str(k): v for k, v in sorted(c.decided.items())}
+    return out
+
+
+def _unlife(c: Citizen, d: dict[str, Any]) -> None:
+    for k in LIFE_FIELDS:
+        if k in d:
+            setattr(c, k, d[k])
+    c.relations = {int(k): Relation(*v) for k, v in d.get("relations", {}).items()}
+    c.news = [dict(n) for n in d.get("news", [])]
+    c.decided = {int(k): v for k, v in d.get("decided", {}).items()}
 
 
 def to_dict(state: WorldState) -> dict[str, Any]:
     m = state.map
     return {
         "format": SNAPSHOT_FORMAT,
+        "society_version": state.society_version,
         "seed": state.seed,
         "scenario_id": state.scenario_id,
         "tick": state.tick,
@@ -144,6 +177,13 @@ def to_dict(state: WorldState) -> dict[str, Any]:
             "stock": list(m.stock),
             "capacity": list(m.capacity),
         },
+        "places": [{"id": p.id, "kind": p.kind, "name": p.name, "pos": p.pos, "settlement_id": p.settlement_id, "owner_id": p.owner_id, "revenue": p.revenue} for p in state.places],
+        "roads": [list(r) for r in state.roads],
+        "chat": [dict(x) for x in state.chat],
+        "reports": [dict(x) for x in state.reports],
+        "next_id": state.next_id,
+        "dilemmas": [dict(x) for x in state.dilemmas],
+        "decision_ttl": state.decision_ttl,
         "env": {
             "regen": _res(state.env.regen),
             "regen_period": state.env.regen_period,
@@ -171,7 +211,9 @@ def to_dict(state: WorldState) -> dict[str, Any]:
                 "id": c.id,
                 "name": c.name,
                 "role": c.role.value,
-                "traits": [c.traits.diligence, c.traits.caution, c.traits.sociability, c.traits.thrift],
+                "traits": [c.traits.diligence, c.traits.caution, c.traits.sociability, c.traits.thrift,
+                           c.traits.morality, c.traits.compassion, c.traits.aggression],
+                "life": _life(c),
                 "home": c.home,
                 "pos": c.pos,
                 "health": c.health,
@@ -213,8 +255,9 @@ def from_dict(d: dict[str, Any]) -> WorldState:
         raise ValueError(f"unsupported snapshot format {d.get('format')!r}")
     m = d["map"]
     e = d["env"]
-    return WorldState(
+    state = WorldState(
         seed=d["seed"],
+        society_version=d.get("society_version", 0),
         scenario_id=d["scenario_id"],
         tick=d["tick"],
         version=d["version"],
@@ -282,7 +325,27 @@ def from_dict(d: dict[str, Any]) -> WorldState:
         initial_credits=d["initial_credits"],
         scheduled=[dict(x) for x in d["scheduled"]],
         counters=dict(d["counters"]),
+        places=[Place(**p) for p in d.get("places", [])],
+        roads=[list(r) for r in d.get("roads", [])],
+        chat=[dict(x) for x in d.get("chat", [])],
+        reports=[dict(x) for x in d.get("reports", [])],
+        next_id=d.get("next_id", 1),
+        dilemmas=[dict(x) for x in d.get("dilemmas", [])],
+        decision_ttl=d.get("decision_ttl", 0),
     )
+    for raw, c in zip(d["citizens"], state.citizens):
+        _unlife(c, raw.get("life", {}))
+    mark_roads(state)
+    return state
+
+
+def mark_roads(state: WorldState) -> None:
+    """Derive the per-tile road flags from the stored polylines."""
+    flags = [0] * (state.map.width * state.map.height)
+    for line in state.roads:
+        for i in line:
+            flags[i] = 1
+    state.map.road = flags
 
 
 def canonical_json(state: WorldState) -> str:

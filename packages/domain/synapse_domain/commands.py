@@ -135,7 +135,9 @@ def _adjust_storage(state: WorldState, p: dict, sink: EventSink) -> None:
     sink.emit("storage_adjusted", settlement_id=sid, resource=r.value, requested=delta, applied=applied)
 
 
-POLICY_BOUNDS = {"ration_limit": (0, 10), "ration_threshold": (300, 1000), "stockpile_target": (0, 500)}
+POLICY_BOUNDS = {
+    "tax_pct": (0, 30),
+    "relief_pct": (0, 25),"ration_limit": (0, 10), "ration_threshold": (300, 1000), "stockpile_target": (0, 500)}
 
 
 def _set_policy(state: WorldState, p: dict, sink: EventSink) -> None:
@@ -147,7 +149,7 @@ def _set_policy(state: WorldState, p: dict, sink: EventSink) -> None:
     lo, hi = POLICY_BOUNDS[key]
     value = _int(p, "value", lo, hi)
     s = state.settlements[sid]
-    before = s.policy[key]
+    before = s.policy.get(key, 0)
     s.policy[key] = value
     sink.emit("policy_changed", settlement_id=sid, key=key, before=before, after=value)
 
@@ -279,6 +281,113 @@ def _respond_trade(state: WorldState, p: dict, sink: EventSink) -> None:
     raise CommandRejected("response must be one of accept, reject, counter")
 
 
+INTENT_KINDS = {"approach", "visit", "help", "ignore", "loot", "steal", "mug", "murder"}
+CHAT_LOG_MAX = 300
+INTENT_TTL = 72
+
+
+def _set_intent(state: WorldState, c, intent: dict | None) -> None:  # noqa: ANN001
+    """Validate and store a free-will proposal on a citizen. The engine still decides whether it is executed:
+    crimes need real motive (life.crime_decision), helping needs a wounded victim in reach, and so on."""
+    if intent is None:
+        return
+    if not isinstance(intent, dict) or intent.get("kind") not in INTENT_KINDS:
+        raise CommandRejected("intent.kind must be one of " + ", ".join(sorted(INTENT_KINDS)))
+    _only(intent, {"kind", "target", "place"})
+    kind = intent["kind"]
+    out: dict = {"kind": kind, "until": state.tick + INTENT_TTL}
+    if kind == "visit":
+        out["place"] = _int(intent, "place", 0, len(state.places) - 1)
+    elif "target" in intent:
+        out["target"] = _int(intent, "target", 0, len(state.citizens) - 1)
+        if out["target"] == c.id:
+            raise CommandRejected("intent cannot target oneself")
+    elif kind in ("approach", "help", "ignore", "loot"):
+        raise CommandRejected(f"intent {kind} needs a target")
+    if c.intent is None or kind in ("help", "ignore", "loot"):
+        c.intent = out
+
+
+def _citizen_intent(state: WorldState, p: dict, sink: EventSink) -> None:
+    _only(p, {"citizen_id", "intent", "reason"})
+    c = state.citizens[_int(p, "citizen_id", 0, len(state.citizens) - 1)]
+    if not c.alive:
+        raise CommandRejected("citizen is dead")
+    reason = p.get("reason", "")
+    if not isinstance(reason, str) or len(reason) > 240:
+        raise CommandRejected("reason must be a string of at most 240 characters")
+    _set_intent(state, c, p.get("intent"))
+    sink.emit("intent_set", citizen_id=c.id, kind=(p.get("intent") or {}).get("kind"), reason=reason)
+
+
+def _chat_message(state: WorldState, p: dict, sink: EventSink) -> None:
+    """One utterance between two citizens standing near each other. The text is free (it comes from the AI
+    layer or a flagged local fallback); what it *does* is limited to validated structured fields."""
+    _only(p, {"from_id", "to_id", "text", "sentiment", "topic", "intent", "source", "exchange", "thought"})
+    a = state.citizens[_int(p, "from_id", 0, len(state.citizens) - 1)]
+    b = state.citizens[_int(p, "to_id", 0, len(state.citizens) - 1)]
+    text = p.get("text")
+    if not isinstance(text, str) or not 1 <= len(text.strip()) <= 280:
+        raise CommandRejected("text must be 1-280 characters")
+    if a.id == b.id or not a.alive or not b.alive:
+        raise CommandRejected("both speakers must be alive and distinct")
+    w = state.map.width
+    if abs(a.pos % w - b.pos % w) + abs(a.pos // w - b.pos // w) > 6:
+        raise CommandRejected("speakers are not near each other")
+    sentiment = _int(p, "sentiment", -2, 2)
+    topic = p.get("topic", "")
+    if not isinstance(topic, str) or len(topic) > 32:
+        raise CommandRejected("topic must be a short string")
+    source = p.get("source", "llm")
+    if source not in ("llm", "fallback"):
+        raise CommandRejected("source must be llm or fallback")
+    exchange = _int(p, "exchange", 0, 1 << 30) if "exchange" in p else 0
+    from .life import Life, clamp  # local import: life imports model only, but keeps commands light
+
+    life = Life(state, None)
+    life.bump(a, b, aff=sentiment * 30, trust=4 * sentiment, fam=10, mutual=True)
+    a.last_chat = b.last_chat = state.tick
+    a.stress = clamp(a.stress - (6 if sentiment > 0 else 0) + (10 if sentiment < 0 else 0))
+    # gossip: the speaker passes on the most recent thing they know about
+    for n in a.news[-2:]:
+        life.hear(b, n)
+    thought = p.get("thought")
+    if isinstance(thought, str) and thought.strip():
+        a.thought, a.thought_tick = thought.strip()[:200], state.tick
+    _set_intent(state, a, p.get("intent"))
+    msg = {"id": state.next_id, "tick": state.tick, "from": a.id, "to": b.id, "text": text.strip(), "sentiment": sentiment,
+           "topic": topic, "source": source, "exchange": exchange,
+           "bond": b.relations[a.id].affinity if a.id in b.relations else 0}
+    state.next_id += 1
+    state.chat.append(msg)
+    if len(state.chat) > CHAT_LOG_MAX:
+        del state.chat[: len(state.chat) - CHAT_LOG_MAX]
+    sink.emit("chat", id=msg["id"], from_id=a.id, to_id=b.id, text=msg["text"], sentiment=sentiment, topic=topic, source=source)
+
+
+def _set_decision_mode(state: WorldState, p: dict, sink: EventSink) -> None:
+    _only(p, {"ttl"})
+    state.decision_ttl = _int(p, "ttl", 0, 120)
+    sink.emit("decision_mode", ttl=state.decision_ttl)
+
+
+def _resolve_dilemma(state: WorldState, p: dict, sink: EventSink) -> None:
+    _only(p, {"id", "choice", "reason"})
+    did = _int(p, "id", 0, 10 ** 9)
+    d = next((x for x in state.dilemmas if x["id"] == did), None)
+    if d is None or d["status"] != "open":
+        raise CommandRejected("dilemma is not open")
+    choice = p.get("choice")
+    if choice not in d["options"]:
+        raise CommandRejected("choice must be one of " + ", ".join(d["options"]))
+    reason = str(p.get("reason", "")).strip()[:200]
+    d["status"], d["choice"], d["reason"] = "resolved", choice, reason
+    c = state.citizens[d["citizen"]]
+    if reason and c.alive:
+        c.thought, c.thought_tick = reason, state.tick
+    sink.emit("dilemma_resolved", id=did, citizen_id=d["citizen"], target=d["target"], dilemma=d["kind"], choice=choice, reason=reason)
+
+
 HANDLERS: dict[str, Callable[[WorldState, dict, EventSink], None]] = {
     "set_regeneration": _set_regeneration,
     "set_trade_friction": _set_trade_friction,
@@ -288,6 +397,10 @@ HANDLERS: dict[str, Callable[[WorldState, dict, EventSink], None]] = {
     "ai_directive": _ai_directive,
     "propose_trade": _propose_trade,
     "respond_trade": _respond_trade,
+    "chat_message": _chat_message,
+    "citizen_intent": _citizen_intent,
+    "set_decision_mode": _set_decision_mode,
+    "resolve_dilemma": _resolve_dilemma,
 }
 
 

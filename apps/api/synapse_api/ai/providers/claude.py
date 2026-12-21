@@ -29,6 +29,7 @@ class ClaudeProvider(Provider):
         self._timeout = timeout_seconds
 
     async def propose(self, request: DecisionRequest) -> DecisionResponse | None:
+        self.last_usage_tokens = None
         import json
 
         body = {
@@ -47,7 +48,27 @@ class ClaudeProvider(Provider):
                 resp = await client.post(ENDPOINT, json=body, headers=headers)
                 resp.raise_for_status()
                 data = resp.json()
+            self.last_usage_tokens = sum(data["usage"].get(key, 0) for key in ("input_tokens", "output_tokens")) if "usage" in data else None
             raw = data["content"][0]["text"]
         except (httpx.HTTPError, KeyError, IndexError, TypeError):
             return None
         return parse_response(raw, request)
+
+    async def complete_json(self, system: str, user: str, max_tokens: int = 900, timeout: float = 25.0) -> str | None:
+        self.last_usage_tokens = None
+        body = {
+            "model": self._model,
+            "max_tokens": max_tokens,
+            "system": system + " Reply with the JSON object only, nothing else.",
+            "messages": [{"role": "user", "content": user}],
+        }
+        headers = {"x-api-key": self._api_key, "anthropic-version": ANTHROPIC_VERSION, "content-type": "application/json"}
+        try:
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                resp = await client.post(ENDPOINT, json=body, headers=headers)
+                resp.raise_for_status()
+                data = resp.json()
+                self.last_usage_tokens = sum(data["usage"].get(key, 0) for key in ("input_tokens", "output_tokens")) if "usage" in data else None
+                return data["content"][0]["text"]
+        except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError):
+            return None

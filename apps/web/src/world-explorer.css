@@ -1,0 +1,239 @@
+﻿/* The world viewport, explorer and workspaces each occupy their own layout track. */
+.world-stage {
+  display: flex;
+  flex-direction: column;
+  height: auto;
+  min-height: calc(100dvh - 68px);
+  overflow: visible;
+  background: #18272b;
+}
+.world-stage > .world-hud, .world-stage > .command-sheet, .world-stage > .command-dock,
+.world-stage > .world-launch, .world-stage > .map-wrap {
+  position: static;
+  inset: auto;
+  transform: none;
+  width: 100%;
+  box-sizing: border-box;
+}
+.world-stage > .world-hud {
+  order: -1;
+  align-items: center;
+  padding: 8px clamp(12px, 2vw, 28px);
+  gap: 8px 18px;
+  background: #e7ebe3;
+}
+.world-stage .world-hud > div:first-child {background: transparent; box-shadow: none; border: 0; padding: 0; backdrop-filter: none}
+.world-stage .world-hud h2 {font-size: 20px; margin: 0}
+.world-stage .world-hud .eyebrow {display: none}
+.world-stage .world-ticker {flex-wrap: wrap; justify-content: center; background: #314448; transform: none}
+.world-stage .clock-chip {align-self: center; background: #314448}
+.world-stage > .world-launch {flex: 1; min-height: 60vh}
+.world-explorer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(215px, 255px);
+  height: max(390px, calc(100dvh - 230px));
+  background: #19292d;
+  color: #ebede5;
+}
+.world-explorer:fullscreen {width: 100vw; height: 100dvh}
+.world-explorer > .map-wrap {width: 100%; height: 100%; min-height: 0; min-width: 0}
+.explorer-rail {overflow: auto; padding: 14px; border-inline-start: 1px solid #495b5d; min-width: 0}
+.layer-navigator h2 {font-size: 17px; margin: 0 0 10px; color: inherit}
+.layer-choices {display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px}
+.explorer-rail button {background: #26393e; border: 1px solid #526368; color: #eef2eb; border-radius: 6px; padding: 6px 8px; cursor: pointer}
+.layer-choices button {text-align: start; min-height: 33px}
+.layer-choices button[aria-pressed=true] {background: #e6dab8; color: #203032; border-color: #e6dab8}
+.layer-destination {padding: 10px 0; display: grid; gap: 5px; font-size: 13px}
+.layer-destination small {color: #c5d2cf; line-height: 1.45}
+.explorer-section {border-top: 1px solid #4b5a5b; padding: 7px 0}
+.explorer-section h3 {margin: 0 0 6px; padding: 4px 0; font-size: 13px; font-weight: 600}
+.world-stage .explorer-rail :is(.scene-camera,.nav-pad,.scene-legend,.role-legend,.citizen-card) {
+  position: static; inset: auto; transform: none; width: 100%; max-width: none;
+  box-sizing: border-box; margin: 5px 0; box-shadow: none;
+}
+.world-stage .explorer-rail .scene-camera {display: grid; grid-template-columns: 1fr 1fr}
+.explorer-rail .scene-camera small {grid-column: 1/-1; max-width: none}
+.world-stage .explorer-rail .scene-legend {display: flex; flex-wrap: wrap; color: #eef2eb}
+.explorer-rail .role-legend[aria-hidden=true] {display: none}
+@media (max-width: 850px) {
+  .world-explorer .scene-minimap {display: block; right: 8px; bottom: 8px; padding: 5px}
+  .world-explorer .scene-minimap canvas {width: clamp(72px, 18vw, 132px); height: auto}
+}
+.explorer-rail .nav-pad {justify-content: center}
+.world-stage > .command-dock {
+  justify-content: center; flex-wrap: wrap; border-radius: 0; box-shadow: none; order: 1;
+}
+.world-stage > .command-sheet {
+  order: 2; max-height: none; overflow: auto; border-radius: 0; animation: none;
+}
+.world-stage .command-dock button {min-width: 0; flex: 0 1 95px}
+@media (max-width: 760px) {
+  .world-explorer {grid-template-columns: minmax(0,1fr); height: auto}
+  .world-explorer > .map-wrap {height: clamp(280px, 50dvh, 520px)}
+  .world-explorer:fullscreen {display: block; overflow: auto}
+  .explorer-rail {overflow: visible; border-inline-start: 0}
+  .layer-choices {grid-template-columns: repeat(auto-fit,minmax(90px,1fr))}
+  .world-stage .world-hud {justify-content: flex-start}
+  .world-stage .world-ticker {margin: 0; max-width: 100%}
+  .world-stage .command-dock button {flex: 1 0 20%}
+}
+.landmark-picker {display: grid; gap: 5px; padding: 8px 0 12px; font-size: 13px}.landmark-picker select {width: 100%; min-width: 0; padding: 7px; color: inherit; background: #26393e; border: 1px solid #526368; border-radius: 6px}
+.signal-scale {display: flex; align-items: center; gap: 8px; font-size: 11px}.signal-scale i {width: 60px; height: 5px; border-radius: 3px; background: linear-gradient(90deg,#235d91,#f98e3b)}
+
+/* Social workspace reading surfaces */
+.social-panel .sp-feed,
+.social-panel .sp-watch {
+  max-height: clamp(20rem, 52dvh, 42rem);
+  gap: 12px;
+  padding: 4px 8px 8px 2px;
+  scrollbar-gutter: stable;
+}
+.social-panel .sp-card {
+  padding: 0;
+  background: #f3f5ef;
+  color: #172b2c;
+  border: 1px solid #acbcb6;
+  overflow-wrap: anywhere;
+}
+.social-panel .sp-card > header {
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  margin: 0;
+  border-radius: 9px 9px 0 0;
+  border-bottom: 1px solid #b5c5bf;
+  background: #dce8e1;
+  color: #426259;
+  font-size: 14px;
+}
+.social-panel .sp-card .sp-name {
+  background: transparent;
+  color: #185348;
+  font-weight: 700;
+  text-underline-offset: 3px;
+}
+.social-panel .sp-name:focus-visible {outline-color: #185348}
+.social-panel .sp-msg {padding: 10px 16px; border: 0}
+.social-panel .sp-msg + .sp-msg {border-top: 1px solid #ccd6cf}
+.social-panel .sp-msg p {color: #172b2c; margin: 5px 0 0; font-size: 15px; line-height: 1.55}
+.social-panel .sp-meta {gap: 5px 9px; font-size: 12px; color: #445c56}
+.social-panel .sp-who {color: #2d4741}
+.social-panel .sp-meta time {margin: 0; color: #4b605a; font-variant-numeric: tabular-nums}
+.social-panel .sp-chip {background: #d3e7db; color: #214f40}
+.social-panel .sp-badge {font-size: 11px}
+.social-panel .sp-badge.fallback {background: #f4ead3; color: #63491c; border-color: #927645}
+.social-panel .sp-sent i {background: #c2ccc6}
+.social-panel .sp-sent i.on {background: #5c716a}
+.social-panel .sp-sent:is(.s1,.s2) i.on {background: #297154}
+.social-panel .sp-sent:is(.sn1,.sn2) i.on {background: #a14d38}
+.social-panel .sp-event {background: #eff3ee; color: #213731; font-size: 14px; line-height: 1.5}
+.social-panel .sp-event.mine {background: #d8ebe0}
+.social-panel .sp-event time {color: #425b53; font-size: 12px}
+.social-panel .sp-search input::placeholder {color: #c4cec9; opacity: 1}
+/* World tool navigation and data sheets */
+.world-stage > .command-dock {gap: 4px; padding: 6px 12px; background: #17292d}
+.world-stage .command-dock button {font: 600 13px/1.3 system-ui,sans-serif; min-height: 44px}
+.world-stage .command-dock button[aria-expanded=true] {background: #d8e9df; color: #193932}
+.world-stage .command-dock button[aria-expanded=true] span {color: #255345}
+.world-stage > .command-sheet {
+  padding: 16px clamp(14px,3vw,42px) 28px;
+  background: #182a2e; color: #eef3ed;
+  font: 14px/1.5 system-ui,sans-serif;
+}
+.command-sheet .sheet-grip {display: none}
+.command-sheet .sheet-head {margin-bottom: 16px}
+.command-sheet .muted,.command-sheet .metric-label,.command-sheet .sp-rel-col h4 {color: #c3d2ce}
+.command-sheet :is(button,input,select):focus-visible,.command-dock button:focus-visible {outline: 3px solid #48ae96; outline-offset: 2px}
+.command-sheet :is(.sheet-form,.dossier > div,.dossier > section,.civilization-panel article,.journal-reader,.health-history) {
+  min-width: 0; padding: 14px; border: 1px solid #485f60; border-radius: 9px;
+  background: #23383b; overflow-wrap: anywhere;
+}
+.command-sheet .sheet-form {align-items: end; margin-bottom: 10px}
+.command-sheet .field :is(label,input,select),.command-sheet .timeline-actions button {font-size: 14px}
+.command-sheet :is(.filter,#journal-search) {box-sizing: border-box; width: 100%; max-width: 32rem; min-height: 38px}
+.command-sheet :is(.directory-label,.journal-reader > label) {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; font-weight: 650; margin-bottom: 6px;
+}
+.command-sheet :is(.directory-label,.journal-reader > label) small {color: #c4d3cc; font-weight: 400}
+.command-sheet .dossier {grid-template-columns: repeat(auto-fit,minmax(min(100%,250px),1fr)); gap: 12px}
+.command-sheet .agent-list {max-height: 16rem; margin-top: 8px}
+.command-sheet .agent-list button {color: #eff3ee; font: 14px/1.4 system-ui,sans-serif; gap: 10px}
+.command-sheet .agent-list button.active {background: #d6e8dd; color: #1c3c34}
+.command-sheet .dossier-decision h3,.command-sheet .life-section h3 {font-size: 13px; color: #cfdecf}
+.command-sheet .civilization-panel {padding: 0; gap: 14px}
+.command-sheet .civilization-panel article h4 {font-size: 15px; margin: 18px 0 6px}
+.command-sheet .civic-facts,.command-sheet .sheet-metrics {
+  display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,155px),1fr)); gap: 8px;
+}
+.command-sheet .civic-facts > div,.command-sheet .sheet-metrics .stat {
+  padding: 12px; background: #eff3ed; color: #1c3631; border: 1px solid #b5c6bc; border-radius: 7px;
+}
+.command-sheet .civic-facts dt,.command-sheet .sheet-metrics .stat .eyebrow {color: #415d50; font: 600 13px/1.4 system-ui,sans-serif; letter-spacing: normal; text-transform: none}
+.command-sheet .civic-facts dd,.command-sheet .sheet-metrics .stat strong {margin: 5px 0 0; color: #173b30; font: 650 20px/1.2 system-ui,sans-serif; font-variant-numeric: tabular-nums}
+.command-sheet .sheet-metrics .stat small {color: #466252; font-size: 12px}
+.command-sheet .health-history {grid-column: 1/-1}
+.command-sheet .health-history h3,.command-sheet .health-history p {margin: 0 0 6px}
+.command-sheet .health-history .chart {width: 100%; height: 80px}
+.command-sheet .timeline-actions {display: flex; gap: 8px; flex-wrap: wrap}
+.command-sheet .journal-grid {display: grid; grid-template-columns: 1fr; max-height: min(58vh,36rem); margin-top: 10px; gap: 4px}
+.command-sheet .journal-grid .event {display: grid; grid-template-columns: minmax(5em,auto) 1fr auto; gap: 10px; align-items: center; margin: 0; background: #eef3ed; color: #203831; border-radius: 5px; padding: 8px 12px; font: 14px/1.45 system-ui,sans-serif}
+.command-sheet .journal-grid .event b,.command-sheet .journal-grid .event small {color: #476153; font-variant-numeric: tabular-nums}
+.command-sheet .journal-grid .event small {display: block}
+.command-sheet .social-panel :is(.sp-filters button,.sp-tabs button,.sp-status) {font-size: 13px}
+@media (max-width: 600px) {
+  .world-stage .command-dock button {padding: 6px 3px; font-size: 12px}
+  .command-sheet .dossier {grid-template-columns: 1fr}
+  .command-sheet .timeline-actions button {flex: 1 1 135px}
+  .command-sheet .sheet-form .field {min-width: min(100%,155px)}
+}
+
+/* World tools keep navigation beside the record being inspected. */
+.command-sheet .civic-desk {
+  display: grid; grid-template-columns: minmax(150px, 205px) minmax(0,1fr);
+  background: #1e3336; border: 1px solid #46605e; border-radius: 12px; overflow: hidden;
+}
+.civic-directory {display:flex;flex-direction:column;align-items:stretch;gap:5px;padding:16px;background:#15282b}
+.civic-directory h3,.civic-detail h3,.telemetry-detail h3 {margin:0 0 8px;color:inherit;font-size:18px}
+.civic-directory button,.building-list button,.relation-link {text-align:start;padding:9px 12px}
+.civic-detail {padding:clamp(12px,2vw,24px);min-width:0}
+.civic-detail header {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.civic-detail header h3,.civic-detail header h4 {margin:0}
+.civic-detail header small,.building-list small {color:#c4d3c9}
+.civic-sections,.telemetry-measures {display:flex;flex-wrap:wrap;gap:5px;margin:14px 0}
+.command-sheet :is(.civic-directory,.civic-sections,.building-list,.telemetry-measures) button[aria-pressed=true] {background:#c8e8d9;color:#163e34;border-color:#98c7b3}
+.building-list button[aria-pressed=true] small {color:#35564b}
+.civic-policy,.intervention-editor,.telemetry-detail {background:#293e40;border:1px solid #496361;padding:16px;border-radius:8px}
+.civic-policy {display:flex;flex-wrap:wrap;align-items:end;gap:10px 16px}
+.civic-policy h3,.civic-policy [role] {flex-basis:100%;margin:0}
+.command-sheet :is(.civic-policy,.intervention-editor,.building-browser,.telemetry-detail) label {display:grid;gap:4px;font-size:13px;font-weight:600}
+.civic-policy input,.intervention-editor input {max-width:12rem}
+.civic-detail .civic-facts {margin:14px 0}
+.building-browser {display:grid;grid-template-columns:minmax(165px,1fr) minmax(0,2fr);gap:16px}
+.building-browser input {box-sizing:border-box;width:100%}
+.building-list {display:grid;gap:3px;max-height:20rem;overflow:auto;margin-top:6px}
+.building-list small,.relation-link span {display:block}
+.building-browser article {padding:12px;border-inline-start:1px solid #526767}
+.building-browser article button,.relation-link {margin:3px}
+.civic-detail .archive-scroll {max-height:24rem;overflow:auto}
+.return-tool {margin:0 0 12px}
+.intervention-editor {display:grid;justify-items:start;gap:8px}
+.intervention-editor fieldset {padding:0;margin:0;border:0;min-width:0}
+.intervention-editor .civic-sections {margin:6px 0}
+.intervention-editor [role=status]:empty {display:none}
+.telemetry-measures button {display:grid;gap:5px;text-align:start;flex:1 1 125px;padding:12px}
+.telemetry-measures strong {font-size:21px;font-variant-numeric:tabular-nums}
+.telemetry-detail label {max-width:450px;margin:12px 0}
+.telemetry-bars {display:flex;align-items:end;gap:2px;height:88px;border-bottom:1px solid #abc6b6}
+.telemetry-bars i {flex:1;background:#7cae9e;min-height:1px}
+.telemetry-bars i[data-selected=true] {background:#f4da9c}
+.journal-reader details {overflow-wrap:anywhere}
+.journal-reader summary {cursor:pointer}
+.journal-reader dl {margin:8px 0}
+.journal-reader dl div {display:flex;flex-wrap:wrap;gap:3px 10px;padding:3px 0;border-top:1px solid #c1cec4}
+.journal-reader dd {margin:0}
+@media(max-width:700px) {
+  .command-sheet .civic-desk,.building-browser {grid-template-columns:1fr}
+  .civic-directory {flex-direction:row;align-items:center;flex-wrap:wrap}
+  .civic-directory h3 {width:100%}
+  .building-browser article {border-inline-start:0;border-top:1px solid #526767}
+  .building-list {max-height:12rem}
+}

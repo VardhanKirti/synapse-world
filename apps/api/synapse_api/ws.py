@@ -9,7 +9,6 @@ to build an unbounded queue.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import uuid
 
 from fastapi import WebSocket
@@ -40,12 +39,15 @@ class ConnectionManager:
             except asyncio.QueueFull:
                 # Slow consumer: tell it to resync instead of growing memory.
                 self.disconnect(world_id, queue)
-                with contextlib.suppress(asyncio.QueueFull):
-                    queue.put_nowait({"type": "resync_required"})
+                while not queue.empty():
+                    queue.get_nowait()
+                queue.put_nowait({"type": "resync_required"})
 
-    async def pump(self, websocket: WebSocket, queue: asyncio.Queue) -> None:
+    async def pump(self, websocket: WebSocket, queue: asyncio.Queue, after_tick: int = -1) -> None:
         while True:
             message = await queue.get()
+            if message.get("type") == "delta" and message["tick"] <= after_tick:
+                continue
             await websocket.send_json(message)
             if message.get("type") == "resync_required":
                 break

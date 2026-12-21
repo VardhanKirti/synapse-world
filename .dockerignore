@@ -1,0 +1,14 @@
+# Keep local secrets, caches and frontend assets out of the backend image context.
+.git
+.venv
+.env
+.env.*
+**/.env
+**/.env.*
+**/__pycache__
+**/.pytest_cache
+**/node_modules
+**/dist
+**/*.log
+apps/web
+tests

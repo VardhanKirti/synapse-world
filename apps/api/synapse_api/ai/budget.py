@@ -58,8 +58,18 @@ def provider_enabled(provider: str) -> bool:
     if provider == "gemini":
         return bool(settings.gemini_api_key)
     if provider == "claude":
-        return bool(settings.anthropic_api_key) and settings.claude_monthly_usd_cap > 0
+        return bool(settings.anthropic_api_key) and settings.claude_monthly_usd_cap > 0 and settings.claude_usd_per_million_tokens_ceiling > 0
     return False
+
+
+def daily_call_cap(provider: str) -> int:
+    schedule = SCHEDULES[provider]
+    return max(0, min(schedule.daily_cap, settings.provider_daily_call_caps.get(provider, schedule.daily_cap)))
+
+
+def daily_token_cap(provider: str) -> int:
+    schedule = SCHEDULES[provider]
+    return max(0, settings.provider_daily_token_caps.get(provider, daily_call_cap(provider) * schedule.max_tokens))
 
 
 class BudgetLedger:
@@ -68,63 +78,103 @@ class BudgetLedger:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def _attempts_in_window(self, provider: str, since: datetime) -> int:
-        result = await self.session.execute(
-            select(func.count()).select_from(UsageLedger).where(
-                UsageLedger.provider == provider,
-                UsageLedger.reserved_at >= since,
-            )
+    async def _attempts_in_window(self, provider: str, since: datetime, category: str | None = None) -> int:
+        stmt = select(func.count()).select_from(UsageLedger).where(
+            UsageLedger.provider == provider,
+            UsageLedger.reserved_at >= since,
         )
+        if category is not None:
+            stmt = stmt.where(UsageLedger.category == category)
+        result = await self.session.execute(stmt)
         return int(result.scalar_one())
 
-    async def _last_reserved_at(self, provider: str) -> datetime | None:
-        result = await self.session.execute(
-            select(UsageLedger.reserved_at)
-            .where(UsageLedger.provider == provider)
-            .order_by(UsageLedger.reserved_at.desc())
-            .limit(1)
-        )
+    async def _last_reserved_at(self, provider: str, category: str | None = None) -> datetime | None:
+        stmt = select(UsageLedger.reserved_at).where(UsageLedger.provider == provider)
+        if category is not None:
+            stmt = stmt.where(UsageLedger.category == category)
+        result = await self.session.execute(stmt.order_by(UsageLedger.reserved_at.desc()).limit(1))
         return result.scalar_one_or_none()
 
-    async def available(self, provider: str) -> bool:
+    async def available(self, provider: str, category: str | None = None) -> bool:
         if provider not in SCHEDULES or not provider_enabled(provider):
             return False
         schedule = SCHEDULES[provider]
         now = datetime.now(timezone.utc)
+        since = now - ROLLING_WINDOW
         last = await self._last_reserved_at(provider)
-        if last is not None and (now - last).total_seconds() < schedule.slot_seconds:
-            return False  # evenly spaced slots; a missed slot is never recovered as a burst
-        count = await self._attempts_in_window(provider, now - ROLLING_WINDOW)
-        return count < schedule.daily_cap
+        cap = daily_call_cap(provider)
+        if cap == 0:
+            return False
+        spacing = max(schedule.slot_seconds, 86400 / cap) if provider in settings.provider_daily_call_caps else schedule.slot_seconds
+        if last is not None and (now - last).total_seconds() < spacing:
+            return False
+        if await self._attempts_in_window(provider, since) >= cap:
+            return False
+        if category == "dialogue":
+            cap = min(settings.chat_daily_cap, max(1, cap // 3))
+            if await self._attempts_in_window(provider, since, category) >= cap:
+                return False
+            last_chat = await self._last_reserved_at(provider, category)
+            if last_chat and (now - last_chat).total_seconds() < settings.chat_slot_seconds:
+                return False
+        elif category == "decision":
+            if await self._attempts_in_window(provider, since, category) >= settings.decision_daily_cap:
+                return False
+        return True
 
     async def reserve(
-        self, provider: str, category: str, world_id: uuid.UUID | None,
+        self, provider: str, category: str, world_id: uuid.UUID | None, reserved_tokens: int | None = None,
     ) -> UsageLedger | None:
         """Atomically claim one attempt slot, or ``None`` if none is available."""
-        if not await self.available(provider):
+        if provider not in SCHEDULES:
+            return None
+        # Serialize the check and insert across processes until the transaction commits.
+        await self.session.execute(select(func.pg_advisory_xact_lock(84521, list(SCHEDULES).index(provider))))
+        if not await self.available(provider, category):
             return None
         schedule = SCHEDULES[provider]
+        tokens = reserved_tokens if reserved_tokens is not None else schedule.max_tokens
+        since = datetime.now(timezone.utc) - ROLLING_WINDOW
+        used = await self.session.scalar(select(func.coalesce(func.sum(func.greatest(UsageLedger.reserved_tokens, func.coalesce(UsageLedger.actual_tokens, 0))), 0)).where(
+            UsageLedger.provider == provider, UsageLedger.reserved_at >= since))
+        ceiling = daily_token_cap(provider)
+        if tokens <= 0 or used + tokens > ceiling:
+            return None
+        if category == "dialogue":
+            chat_used = await self.session.scalar(select(func.coalesce(func.sum(func.greatest(UsageLedger.reserved_tokens, func.coalesce(UsageLedger.actual_tokens, 0))), 0)).where(
+                UsageLedger.provider == provider, UsageLedger.category == "dialogue", UsageLedger.reserved_at >= since))
+            if chat_used + tokens > ceiling // 3:
+                return None
+        estimated_cost = 0.0
+        if provider == "claude":
+            estimated_cost = tokens * settings.claude_usd_per_million_tokens_ceiling / 1_000_000
+            month = datetime.now(timezone.utc) - timedelta(days=30)
+            spend = await self.session.scalar(select(func.coalesce(func.sum(UsageLedger.estimated_cost_usd), 0)).where(UsageLedger.provider == provider, UsageLedger.reserved_at >= month))
+            if spend + estimated_cost > settings.claude_monthly_usd_cap:
+                return None
         row = UsageLedger(
             provider=provider,
             world_id=world_id,
             category=category,
             status="reserved",
-            reserved_tokens=schedule.max_tokens,
-            estimated_cost_usd=0.0,
+            reserved_tokens=tokens,
+            reserved_at=datetime.now(timezone.utc),
+            estimated_cost_usd=estimated_cost,
         )
         self.session.add(row)
         await self.session.flush()
         return row
 
-    async def commit(self, row: UsageLedger, actual_tokens: int, actual_cost_usd: float = 0.0) -> None:
+    async def commit(self, row: UsageLedger, actual_tokens: int | None, actual_cost_usd: float | None = None) -> None:
         row.status = "committed"
-        row.actual_tokens = actual_tokens
+        row.actual_tokens = actual_tokens if type(actual_tokens) is int and actual_tokens >= 0 else None
         row.actual_cost_usd = actual_cost_usd
         row.settled_at = datetime.now(timezone.utc)
         await self.session.flush()
 
-    async def fail(self, row: UsageLedger) -> None:
+    async def fail(self, row: UsageLedger, actual_tokens: int | None = None) -> None:
         row.status = "failed"
+        row.actual_tokens = actual_tokens if type(actual_tokens) is int and actual_tokens >= 0 else None
         row.settled_at = datetime.now(timezone.utc)
         await self.session.flush()
 
@@ -133,10 +183,14 @@ class BudgetLedger:
         out = []
         for name, schedule in SCHEDULES.items():
             count = await self._attempts_in_window(name, now - ROLLING_WINDOW)
+            tokens = await self.session.scalar(select(func.coalesce(func.sum(func.greatest(UsageLedger.reserved_tokens, func.coalesce(UsageLedger.actual_tokens, 0))), 0)).where(
+                UsageLedger.provider == name, UsageLedger.reserved_at >= now - ROLLING_WINDOW))
             out.append({
                 "provider": name,
                 "attempts_today": count,
-                "daily_cap": schedule.daily_cap,
+                "daily_cap": daily_call_cap(name),
+                "reserved_tokens_today": tokens,
+                "daily_token_cap": daily_token_cap(name),
                 "enabled": provider_enabled(name),
             })
         return out

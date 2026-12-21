@@ -32,7 +32,7 @@ async def release_world_lock(session: AsyncSession, world_id: uuid.UUID) -> None
 
 
 # --------------------------------------------------------------------- worlds
-async def create_world(session: AsyncSession, scenario_id: str, seed: int | None, population: int | None) -> World:
+async def create_world(session: AsyncSession, scenario_id: str, seed: int | None, population: int | None, ai_mode: str = "hybrid", memory_enabled: bool = True) -> World:
     config = PRESETS[scenario_id]
     overrides: dict = {}
     if seed is not None:
@@ -43,7 +43,7 @@ async def create_world(session: AsyncSession, scenario_id: str, seed: int | None
         config = config.with_overrides(**overrides)
     state = generate_world(config)
 
-    row = World(scenario_id=scenario_id, seed=config.seed, config=config.to_dict(), tick=0, version=0)
+    row = World(scenario_id=scenario_id, seed=config.seed, config={**config.to_dict(), "ai_mode": ai_mode, "memory_enabled": memory_enabled, "speed": 1}, tick=0, version=0)
     session.add(row)
     await session.flush()  # assign row.id
 

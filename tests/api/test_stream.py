@@ -40,12 +40,21 @@ async def test_stream_sends_snapshot_then_deltas(client, running_server):
 
         first = json.loads(await ws.recv())
         assert first["type"] == "snapshot"
-        assert first["tick"] == 0
+        assert first["tick"] >= 0
         assert "state" in first
 
         second = json.loads(await asyncio.wait_for(ws.recv(), timeout=5))
         assert second["type"] == "delta"
+        assert second["tick"] == first["tick"] + 1
         assert "events" in second
         assert "citizens" in second
         assert len(second["citizens"]) == 12
         assert {"id", "pos", "alive", "action"} <= set(second["citizens"][0])
+
+        last_seen = second["tick"]
+
+    async with websockets.connect(f"{running_server}/worlds/{world_id}/stream") as ws:
+        snapshot = json.loads(await ws.recv())
+        assert snapshot["tick"] >= last_seen
+        delta = json.loads(await asyncio.wait_for(ws.recv(), timeout=5))
+        assert delta["tick"] == snapshot["tick"] + 1

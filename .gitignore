@@ -11,3 +11,7 @@ build/
 .env
 *.log
 benchmarks/results/
+.env.oracle
+.env.local
+.env.*.local
+.vercel/

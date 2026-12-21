@@ -24,7 +24,9 @@ from .model import (
 )
 
 DIRECTIVE_SCORE = 2 * SCALE + 1  # outranks every local candidate, including forced rest
+from .clock import phase
 from .pathfinding import PathCache, path_cache_route
+from .schedule import routine
 
 URGENT = 750
 FORCED_REST_ENERGY = 150
@@ -228,7 +230,7 @@ class Planner:
     def role_work(self, c: Citizen, score: int) -> Plan | None:
         if c.role is Role.BUILDER:
             return self.build_work(c, score) or self.labour(c, score)
-        if c.role is Role.TRADER:
+        if c.role in (Role.TRADER, Role.SHOPKEEPER, Role.BANKER):
             return self.trade_work(c, score) or self.labour(c, score)
         if c.role is Role.SCOUT:
             return self.scout_work(c, score) or self.labour(c, score)
@@ -362,8 +364,11 @@ class Planner:
         if c.energy < 600:
             sc = (SCALE - c.energy) - 400
             cands.append(Candidate(sc, 5, "rest", lambda sc=sc: self.rest(c, "tired", sc)))
-        work = 150 + 2 * c.traits.diligence
-        cands.append(Candidate(work, 6, f"work_{c.role.value}", lambda: self.role_work(c, work)))
+        from .society import work_motivation
+        work = 150 + 2 * c.traits.diligence + work_motivation(c)
+        if phase(s.tick) in ("work", "lunch", "wake"):  # nobody works at night
+            cands.append(Candidate(work, 6, f"work_{c.role.value}", lambda: self.role_work(c, work)))
+        cands.extend(routine(self, c, Candidate, bias))
 
         for cand in cands:
             cand.score += s.rng.below(JITTER)

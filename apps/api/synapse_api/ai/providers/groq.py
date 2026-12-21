@@ -41,6 +41,7 @@ class GroqProvider(Provider):
         self._timeout = timeout_seconds
 
     async def propose(self, request: DecisionRequest) -> DecisionResponse | None:
+        self.last_usage_tokens = None
         import json
 
         body = {
@@ -62,7 +63,28 @@ class GroqProvider(Provider):
                 resp = await client.post(ENDPOINT, json=body, headers=headers)
                 resp.raise_for_status()
                 data = resp.json()
+            self.last_usage_tokens = data.get("usage", {}).get("total_tokens")
             raw = data["choices"][0]["message"]["content"]
         except (httpx.HTTPError, KeyError, IndexError, TypeError):
             return None
         return parse_response(raw, request)
+
+    async def complete_json(self, system: str, user: str, max_tokens: int = 900, timeout: float = 25.0) -> str | None:
+        self.last_usage_tokens = None
+        body = {
+            "model": self._model,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            "response_format": {"type": "json_object"},
+            "max_completion_tokens": max_tokens,
+            "temperature": 0.9,
+            "reasoning_effort": "low",
+        }
+        try:
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                resp = await client.post(ENDPOINT, json=body, headers={"Authorization": f"Bearer {self._api_key}"})
+                resp.raise_for_status()
+                data = resp.json()
+                self.last_usage_tokens = data.get("usage", {}).get("total_tokens")
+                return data["choices"][0]["message"]["content"]
+        except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError):
+            return None

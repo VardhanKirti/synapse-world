@@ -25,12 +25,12 @@ def resource_totals(state: WorldState) -> dict[Resource, int]:
 
 
 def total_credits(state: WorldState) -> int:
-    return sum(c.credits for c in state.citizens) + sum(s.treasury for s in state.settlements)
+    return sum(c.credits + c.savings for c in state.citizens) + sum(s.treasury for s in state.settlements)
 
 
 def wealth(state: WorldState, citizen) -> int:  # noqa: ANN001
     """Wealth unit = credits + inventory valued at fixed BASE_VALUE."""
-    return citizen.credits + sum(citizen.inventory[r] * BASE_VALUE[r] for r in RESOURCES)
+    return citizen.credits + citizen.savings + sum(citizen.inventory[r] * BASE_VALUE[r] for r in RESOURCES)
 
 
 def gini(values: list[int]) -> Fraction | None:

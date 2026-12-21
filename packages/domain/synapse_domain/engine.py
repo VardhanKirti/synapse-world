@@ -19,6 +19,7 @@ from typing import Callable, Iterable
 
 from .commands import Command, apply_command
 from .events import Event, EventSink
+from .life import SERVICE_PLANS, Life
 from .model import (
     RESOURCES,
     SCALE,
@@ -30,6 +31,7 @@ from .model import (
     WorldState,
 )
 from .pathfinding import PathCache
+from .society import daily_society, record_income
 from .policy import REST_GAIN, Planner, room
 
 EAT_RELIEF = 250
@@ -60,15 +62,26 @@ class Engine:
         self.state = state
         self.cache = cache or PathCache()
         self.planner = policy_factory(state, self.cache)
+        self.life = Life(state, self.planner)
 
     # ------------------------------------------------------------------ API
     def step(self, commands: Iterable[Command] = ()) -> list[Event]:
         s = self.state
         sink = EventSink(s)
         self._apply_commands(commands, sink)
+        daily_society(s, sink)
         if s.tick > 0 and s.tick % s.env.regen_period == 0:
             self._regenerate()
-        self._update_needs(sink)
+        life = self.life
+        life.update_vitals(sink)
+        life.follow_carried()
+        life.hospital_tick(sink)
+        life.tick_accidents(sink)
+        life.dispatch(sink)
+        life.expire_dilemmas(sink)
+        life.rescue_scan(sink)
+        life.crime_tick(sink)
+        life.social_tick(sink)
         n = len(s.citizens)
         if n:
             offset = s.tick % n
@@ -76,6 +89,7 @@ class Engine:
                 c = s.citizens[(offset + k) % n]
                 if c.alive:
                     self._act(c, sink)
+        life.follow_carried()
         self._upkeep(sink)
         s.tick += 1
         s.version += 1
@@ -154,6 +168,8 @@ class Engine:
 
     def _act(self, c: Citizen, sink: EventSink) -> None:
         s = self.state
+        if not self.life.free(c):  # wounded, in care, carried or in jail: cannot act
+            return
         self._observe(c)
         # Opportunistic consumption never drops the current plan.
         if c.inventory[Resource.WATER] and c.thirst >= OPPORTUNISTIC_CONSUME:
@@ -196,8 +212,10 @@ class Engine:
     def _should_interrupt(self, c: Citizen) -> bool:
         plan = c.plan
         assert plan is not None
-        if plan.purpose == "exhausted":
+        if plan.purpose == "exhausted" or plan.purpose in SERVICE_PLANS:
             return False
+        if plan.purpose == "sleep":
+            return max(c.hunger, c.thirst) >= 850
         for level, purpose in ((c.thirst, "secure_water"), (c.hunger, "secure_food")):
             if level >= 750 and plan.purpose != purpose and level - 100 > plan.score + 150:
                 return True
@@ -259,14 +277,11 @@ class Engine:
         s = self.state
         plan = c.plan
         assert plan is not None
+        if plan.action is Action.PATROL and plan.purpose == "pursue":
+            self.life.pursue_step(c, plan, sink, self._step_path)
+            return
         if plan.path:
-            nxt = plan.path[0]
-            if not s.map.walkable(nxt) or s.map.neighbours(c.pos).count(nxt) != 1:
-                self._fail(c, "path_blocked", sink)
-                return
-            plan.path.pop(0)
-            c.pos = nxt
-            c.energy = max(0, c.energy - 1)
+            self._step_path(c, plan, sink)
             return
         if c.pos != plan.destination:
             self._fail(c, "not_at_destination", sink)
@@ -279,8 +294,24 @@ class Engine:
             Action.REPAIR: self._do_repair,
             Action.EXPLORE: self._do_explore,
             Action.REST: self._do_rest,
+            Action.WORK: self._do_work,
+            Action.SERVICE: self._do_service,
+            Action.RESCUE: self._do_rescue,
+            Action.PATROL: self._do_patrol,
         }[plan.action]
         handler(c, plan, sink)
+
+    def _step_path(self, c: Citizen, plan: Plan, sink: EventSink) -> None:
+        s = self.state
+        if not plan.path:
+            return
+        nxt = plan.path[0]
+        if not s.map.walkable(nxt) or s.map.neighbours(c.pos).count(nxt) != 1:
+            self._fail(c, "path_blocked", sink)
+            return
+        plan.path.pop(0)
+        c.pos = nxt
+        c.energy = max(0, c.energy - 1)
 
     # ------------------------------------------------------------ actions
     def _do_gather(self, c: Citizen, plan: Plan, sink: EventSink) -> None:
@@ -323,6 +354,7 @@ class Engine:
         st.storage[r] += qty
         st.treasury -= pay
         c.credits += pay
+        record_income(s, c, pay, sink)
         s.bump("market_trades")
         sink.emit("sold", citizen_id=c.id, settlement_id=st.id, resource=r.value, quantity=qty, credits=pay)
         self._complete(c, sink)
@@ -394,8 +426,24 @@ class Engine:
     def _do_rest(self, c: Citizen, plan: Plan, sink: EventSink) -> None:
         c.energy = min(SCALE, c.energy + REST_GAIN)
         plan.work_left -= 1
-        if plan.work_left <= 0 or (c.energy >= SCALE and plan.purpose != "idle"):
+        stay = plan.purpose in ("idle", "sleep", "social", "shelter", "visit", "commute_home")
+        if plan.work_left <= 0 or (c.energy >= SCALE and not stay):
             self._complete(c, sink)
+
+    def _do_work(self, c: Citizen, plan: Plan, sink: EventSink) -> None:
+        if (self.state.tick + c.id) % 4 == 0:
+            c.energy = max(0, c.energy - 1)
+        self.life.work_step(c, plan, sink)
+
+    def _do_service(self, c: Citizen, plan: Plan, sink: EventSink) -> None:
+        if self.life.service_step(c, plan, sink, self._fail):
+            self._complete(c, sink)
+
+    def _do_rescue(self, c: Citizen, plan: Plan, sink: EventSink) -> None:
+        self.life.rescue_step(c, plan, sink, self._fail, self._complete)
+
+    def _do_patrol(self, c: Citizen, plan: Plan, sink: EventSink) -> None:
+        self.life.arrive_at_scene(c, plan, sink)
 
     # ------------------------------------------------------------- upkeep
     def _upkeep(self, sink: EventSink) -> None:

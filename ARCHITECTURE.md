@@ -300,3 +300,72 @@ contention is measured, not anticipated.
   child stream without advancing the parent, for future per-citizen or
   per-system streams without coupling their sequences.
 </content>
+
+
+## Stability and inference controls
+
+The active 3D client uses React Three Fiber/Three.js with lazy-loaded scene and
+research bundles, GLB assets and distance-based citizen rendering. A world
+transition resets the world-scoped store, including chat, roads and reports.
+The WebSocket sends a committed runner snapshot and filters queued deltas
+already included in it. Overflow clears the queue and guarantees a resync
+message.
+
+Provider reservation uses a PostgreSQL transaction advisory lock and commits
+the charge before attempting network inference. Category limits are subordinate
+to the shared rolling provider call and token ceilings. Dialogue receives at
+most one-third of the provider quota. Reserved token estimates remain charged
+even on failed or interrupted calls; provider-reported token usage is recorded when available.
+
+New checkpoints capture persisted memories and trade counters with the
+simulation state. Old checkpoints can only recover episodic memory and trade
+facts still present in retained records. Hosted mutation requests require
+a private bearer token. Experiments run one at a time with two waiting slots.
+The Supabase-backed isolated integration suite and follow-up targeted tests passed.
+
+
+## Civilization expansion
+
+Generated worlds carry a society rules version. Older snapshots missing this
+version retain the previous behavior. Citizen ambition and career identifiers,
+cash and savings, loyalty, earnings, workplace ownership/revenue, and
+settlement policies are persisted in deterministic domain snapshots. Daily
+elections use residents' reputation, relationships and values, with a deterministic
+tie-breaker. Income taxes and public relief transfer existing credit balances;
+food and water consumed by restaurant meals are recorded in the resource ledger.
+Settlement scarcity changes bilateral relations and trade prices. The life
+engine is split into social, health, justice and work modules.
+
+Per-world runner settings store AI mode, memory capture and speed. Rule-based
+runs schedule no inference. Hybrid runs use the same quota gateway. A disabled
+memory setting omits memory generation for that world. Named checkpoints
+remain independent of routine rolling snapshot retention, with a 12-checkpoint
+cap per world. The latest rolling checkpoints continue to define the replay
+command retention horizon.
+
+The research suite includes measured paired-seed comparisons of personality,
+scarcity, tax rate and 32/100/500-agent performance. Recorded worlds are
+comparable only when initial scenario, seed, population, and checkpoint tick
+match; inference acceptance, latency, token use and outcomes are displayed
+from persisted data. A provider probe performs one explicit budgeted free-tier
+request and does not mutate the civilization.
+
+## Measured balance sample
+
+Baseline seed 42, initial expansion before the targeted civic staffing
+adjustment. Timings are local engine computation only.
+
+| Agents | Ticks | Survival | Mean health | P95 tick | Movement per citizen | Credits conserved |
+|---:|---:|---:|---:|---:|---:|---|
+| 32 | 576 | 100% | 99.94% | 2.64 ms | 295.34 | yes |
+| 100 | 288 | 100% | 99.63% | 7.17 ms | 147.11 | yes |
+| 500 | 30 | 100% | 99.91% | 62.42 ms | 26.62 | yes |
+
+The 32-agent run produced 3 elected leaders, 3 businesses, 371 credits in
+wages and 207 in tax revenue. A subsequent 576-tick daytime coverage check
+used a small-team staffing priority adjustment: the 32-agent police coverage
+rose from 39.6% to 50.0%, restaurant coverage from 29.2% to 36.5%, and school
+coverage from 72.9% to 75.0%. Bank coverage declined from 31.2% to 29.2%;
+hospital and shop coverage were unchanged. The 100-agent coverage was unchanged
+by the scoped adjustment, and both populations had 100% survival in this test.
+These are single-seed measurements, so wider balance validation is still needed.

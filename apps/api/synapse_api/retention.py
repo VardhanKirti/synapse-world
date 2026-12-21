@@ -33,6 +33,7 @@ from .models import Command, Event, Memory, Snapshot
 # command outcomes) rather than routine per-tick noise (gather/move/ate/
 # plan_started/...). Mirrors apps/web's NOTABLE_EVENT_KINDS (App.tsx).
 NOTABLE_EVENT_KINDS = frozenset({
+    "leader_elected", "law_enacted", "career_changed", "business_opened", "settlement_trade", "settlement_rivalry", "savings_goal_reached",
     "citizen_died",
     "plan_failed",
     "trade_offered",
@@ -64,7 +65,8 @@ async def prune_world(session: AsyncSession, world_id: uuid.UUID, current_tick: 
     oldest_kept_snapshot_tick = min(keep_ticks) if keep_ticks else 0
     if keep_ticks:
         result = await session.execute(
-            delete(Snapshot).where(Snapshot.world_id == world_id, Snapshot.tick.not_in(keep_ticks))
+            delete(Snapshot).where(Snapshot.world_id == world_id, Snapshot.tick.not_in(keep_ticks),
+                                   Snapshot.state["checkpoint_label"].as_string().is_(None))
         )
         deleted["snapshots"] = result.rowcount or 0
 

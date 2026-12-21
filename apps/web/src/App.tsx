@@ -1,310 +1,132 @@
-import { useEffect, useState } from "react";
-import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { api } from "./api";
-import { useWorldStore } from "./store";
-import { useWorldStream } from "./useWorldStream";
-import { PixiMap } from "./PixiMap";
-import { colors } from "./theme";
-
-const queryClient = new QueryClient();
-
-// Only these event kinds are shown in the feed — raw per-tick noise
-// (plan_started, ate, drank, ...) would drown out anything worth noticing.
-const NOTABLE_EVENT_KINDS = new Set([
-  "citizen_died",
-  "plan_failed",
-  "trade_offered",
-  "trade_accepted",
-  "trade_rejected",
-  "trade_countered",
-  "command_applied",
-  "command_rejected",
-]);
-
-function describeEvent(e: { kind: string; payload: Record<string, unknown> }): string {
-  const p = e.payload;
-  switch (e.kind) {
-    case "citizen_died":
-      return `citizen #${p.citizen_id} died (${p.cause})`;
-    case "plan_failed":
-      return `citizen #${p.citizen_id} failed ${p.purpose} (${p.reason})`;
-    case "trade_offered":
-      return `#${p.from_id} offered ${p.give_qty} ${p.give} for ${p.want_qty} ${p.want} to #${p.to_id}`;
-    case "trade_accepted":
-      return `#${p.to_id} accepted #${p.from_id}'s trade (${p.give_qty} ${p.give} <-> ${p.want_qty} ${p.want})`;
-    case "trade_rejected":
-      return `#${p.to_id} rejected #${p.from_id}'s trade offer`;
-    case "trade_countered":
-      return `#${p.from_id} countered #${p.to_id}'s offer`;
-    case "command_applied":
-      return `command ${p.kind} applied`;
-    case "command_rejected":
-      return `command ${p.kind} rejected: ${p.reason}`;
-    default:
-      return e.kind;
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { InterventionPanel, TelemetryPanel } from './WorldDataTools';
+import { BrandMark } from './BrandMark';
+import { Icon, tactile } from './Workbench';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { api, researchApi, timelineApi, type MetricsOut } from './api';
+import { useWorldStore } from './store';
+import { useWorldStream } from './useWorldStream';
+const WorldScene3D = lazy(() => import('./world3d/WorldRenderer').then(m => ({ default: m.WorldScene3D })));
+import { useViewStore } from './world3d/viewStore';
+const IntelligenceStudio = lazy(() => import('./IntelligenceStudio').then(m => ({ default: m.IntelligenceStudio })));
+const ExperimentStudio = lazy(() => import('./ExperimentStudio').then(m => ({ default: m.ExperimentStudio })));
+import { SocialPanel, LifeSection, ClockChip } from './SocialPanel';
+import { CivilizationPanel, CitizenAmbitions, eventPosition, focusTile } from './CivilizationPanel';
+import { PlaybackControls, TimelineControls } from './WorldControls';
+const client=new QueryClient();
+const num=(n:number|undefined)=>n===undefined?'—':n.toLocaleString();
+function Meter({label,value}:{label:string;value:number}){return <><div className="metric-label"><span>{label}</span><span>{Math.round(value/10)}%</span></div><div className="meter"><i style={{width:`${Math.max(0,Math.min(100,value/10))}%`}}/></div></>}
+function Console(){
+ const [playing,setPlaying]=useState(false);
+ const [returnTo,setReturnTo]=useState<"Civilization"|"Social"|null>(null);
+ const [pinning,setPinning]=useState(false);
+ const [journalQuery,setJournalQuery]=useState('');
+ const [dock,setDock]=useState<string|null>(null);
+ useEffect(() => {
+   if (dock) document.querySelector('.command-dock')?.scrollIntoView({block: 'start'});
+ }, [dock]);
+ const [intelligenceSection,setIntelligenceSection]=useState<import('./IntelligenceStudio').IntelligenceSection>('overview');
+ const [navigationRequest,setNavigationRequest]=useState(0),[visitedIntelligence,setVisitedIntelligence]=useState(false),[visitedExperiments,setVisitedExperiments]=useState(false);
+ const [checkpointLabel,setCheckpointLabel]=useState("");
+ const [checkpointTick,setCheckpointTick]=useState(-1); const [preview,setPreview]=useState(false);
+ const [worldId,setWorldId]=useState<string|null>(()=>sessionStorage.getItem("synapse-world-id") || import.meta.env.VITE_WORLD_ID || null),[view,setView]=useState('World'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[filter,setFilter]=useState(''),[history,setHistory]=useState<MetricsOut[]>([]),[notice,setNotice]=useState('');
+ useEffect(()=>{
+  if(worldId){
+    sessionStorage.setItem("synapse-world-id",worldId);
+    const ids=JSON.parse(sessionStorage.getItem("synapse-world-history")??"[]") as string[];
+    sessionStorage.setItem("synapse-world-history",JSON.stringify([worldId,...ids.filter(id=>id!==worldId)].slice(0,30)));
   }
+ },[worldId]); useWorldStream(worldId);const store=useWorldStore();const {citizens,settlements,selectedCitizenId,tick,connectionStatus,events}=store;
+ useEffect(()=>{const v=useViewStore.getState();if(view==="World"&&selectedCitizenId!==null&&v.cameraMode!=="follow")setDock("Citizen")},[selectedCitizenId]);
+ const world=useQuery({queryKey:['world',worldId],queryFn:()=>api.getWorld(worldId!),enabled:!!worldId,refetchInterval:2500});
+ const metrics=useQuery({queryKey:['metrics',worldId],queryFn:()=>api.getMetrics(worldId!),enabled:!!worldId&&view==='World',refetchInterval:view==='World'?2000:false});
+ const state=useQuery({queryKey:['state',worldId],queryFn:()=>researchApi.state(worldId!),enabled:!!worldId&&view!=='Experiments',refetchInterval:view!=='Experiments'?3000:false});
+ useEffect(()=>{if(state.data&&state.data.tick>=useWorldStore.getState().tick){const d=state.data;useWorldStore.getState().applySnapshot(d.tick,d.map,d.citizens,d.settlements,d as never)}},[state.data]);
+ const historical=useQuery({queryKey:["checkpoint",worldId,checkpointTick],queryFn:()=>timelineApi.checkpoint(worldId!,checkpointTick),enabled:!!worldId&&checkpointTick>=0&&preview});
+ const checkpoints=useQuery({queryKey:["checkpoints",worldId],queryFn:()=>timelineApi.checkpoints(worldId!),enabled:!!worldId&&(dock==="Timeline"||preview||playing),refetchInterval:(dock==="Timeline"||preview||playing)?10000:false});
+ const labels=useQuery({queryKey:["checkpoint-labels",worldId],queryFn:()=>timelineApi.labels(worldId!),enabled:!!worldId&&dock==="Timeline",refetchInterval:dock==="Timeline"?10000:false});
+ useEffect(()=>{if(metrics.data)setHistory(h=>h.at(-1)?.tick===metrics.data!.tick?h:[...h,metrics.data!].slice(-80))},[metrics.data]);
+ const fork=async()=>{if(!worldId||checkpointTick<0)return;setBusy(true);try{const branch=await timelineApi.branch(worldId,checkpointTick);await researchApi.pause(worldId,true);useWorldStore.getState().setWorldId(branch.id);setHistory([]);setWorldId(branch.id);setPlaying(false);setCheckpointTick(-1);setPreview(false);setNotice("Branch created from saved checkpoint");return true}catch(e){setError(String(e));return false}finally{setBusy(false)}};
+ useEffect(()=>{
+  if(!playing || !checkpoints.data?.length)return;
+  const timer=window.setInterval(()=>setCheckpointTick(current=>{
+   const ticks=checkpoints.data!; const next=ticks.find(t=>t>current);
+   if(next===undefined){setPlaying(false);return current}return next;
+  }),1200);return()=>window.clearInterval(timer);
+ },[playing,checkpoints.data]);
+ const changeSpeed=async(speed:number)=>{if(worldId)try{await researchApi.speed(worldId,speed);await world.refetch()}catch(e){setError(String(e))}};
+ const pause=async()=>{if(!worldId)return;try{await researchApi.pause(worldId,world.data?.status!=='paused');await world.refetch()}catch(e){setError(String(e))}};
+ const live=worldId?Object.values(citizens):[];const selected=citizens[selectedCitizenId??-1]??state.data?.citizens.find(c=>c.id===selectedCitizenId);const m=metrics.data;
+ const matchingAgents=live.filter(c => (c.name+' '+c.role).toLowerCase().includes(filter.trim().toLowerCase()));
+ const journalEntries=events.slice(-30).reverse().filter(e => {
+   const citizen=typeof e.payload.citizen_id==='number' ? citizens[e.payload.citizen_id] : undefined;
+   return [e.kind.replaceAll('_',' '),e.tick,e.payload.citizen_id,citizen?.name].join(' ').toLowerCase().includes(journalQuery.trim().toLowerCase());
+ });
+ function openCitizen(id:number,source:"Civilization"|"Social") {
+   setReturnTo(source); store.selectCitizen(id); setDock("Citizen");
+ }
+ const navigate=(next:string)=>{if(next!==view){tactile();setView(next);if(next==="Intelligence")setVisitedIntelligence(true);if(next==="Experiments")setVisitedExperiments(true)}};
+ const navigation=[["World","World","world"],["Intelligence","Intelligence","network"],["Experiments","Experimentation","flask"]] as const;
+ useEffect(()=>{
+   const listener=(e:KeyboardEvent)=>{
+     if(e.target instanceof HTMLElement&&(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)||e.target.isContentEditable))return;
+     if(e.key==="Escape"&&view==="World"){setDock(null);return}
+     if(e.altKey&&["1","2","3"].includes(e.key)){
+       e.preventDefault();
+       const next=navigation[Number(e.key)-1][0];
+       if(next!==view){tactile();setView(next);if(next==="Intelligence")setVisitedIntelligence(true);if(next==="Experiments")setVisitedExperiments(true)}
+     }
+   };
+   window.addEventListener("keydown",listener);return()=>window.removeEventListener("keydown",listener);
+ },[view]);
+ return <div className="shell"><header className="top product-top">
+   <button className="brand product-brand" onClick={()=>navigate("World")} aria-label="Synapse World home"><BrandMark className="product-mark"/><span><strong>Synapse<span>World</span></strong><small>Civilization research laboratory</small></span></button>
+   <nav className="nav product-nav" aria-label="Main navigation">{navigation.map(([id,label,icon],index)=><button key={id} aria-keyshortcuts={`Alt+${index+1}`} title={`${label} · Alt+${index+1}`} aria-current={view===id?"page":undefined} className={view===id?"active":""} onClick={()=>navigate(id)}><Icon name={icon} size={17}/><span>{label}</span></button>)}</nav>
+   <div className="product-status" role="status"><i className={worldId&&connectionStatus==="open"&&world.data?.status!=="paused"?"live":""}/><span>{worldId?(world.data?.status==="paused"?"Paused":connectionStatus==="open"?"Live civilization":connectionStatus):"Ready"}</span></div>
+ </header>
+ {error&&<p className="error">{error}</p>}
+ {view==='World'&&<main className="world-stage">
+  {worldId?<Suspense fallback={<div className="scene-loading">Loading world…</div>}><WorldScene3D historical={preview?historical.data:undefined}/></Suspense>:<div className="world-launch"><h2>World offline</h2><p>The live view will be available when a world is connected.</p></div>}
+  {worldId&&<div className="world-hud"><div><div className="eyebrow">{preview?'Historical checkpoint':worldId?'Expedition in progress':'World laboratory'}</div><h2>{preview?`Tick ${checkpointTick}`:'World overview'}</h2><span className="muted">{worldId?`Seed ${world.data?.seed??'...'} · ${settlements.length} settlements`:'Choose your initial conditions'}</span></div>{worldId&&<ClockChip tick={tick}/>}{worldId&&<div className="world-ticker"><span><b>{num(m?.alive)}</b> citizens</span><span><b>{m?.avg_health_pct??'—'}%</b> vitality</span><span><b>{tick}</b> tick</span><PlaybackControls paused={world.data?.status==="paused"} speed={world.data?.speed??1} onPause={pause} onSpeed={changeSpeed}/></div>}</div>}
+  {worldId&&<div className="command-dock" role="navigation" aria-label="World tools">{[['Environment','⚡','Intervene'],['Citizen','◎','Agents'],['Social','✉','Social'],['Civilization','▣','Civic'],['Timeline','◷','Timeline'],['Telemetry','▥','Telemetry'],['Journal','≡','Journal']].map(([id,icon,label])=><button key={id} aria-expanded={dock===id} aria-controls={dock===id?"world-tool-panel":undefined} className={dock===id?'active':''} disabled={!worldId} onClick={()=>{setReturnTo(null);setDock(d=>d===id?null:id)}}><span>{icon}</span>{label}</button>)}</div>}
+  {dock&&<section className="command-sheet" id="world-tool-panel" aria-label={`${dock} workspace`}><div className="sheet-grip"/><div className="sheet-head"><div><div className="eyebrow">Civilization workspace</div><h2>{dock==='Environment'?'Alter the environment':dock==='Citizen'?'Citizen dossier':dock==='Social'?'Social life & town watch':dock==='Timeline'?'Timeline & checkpoints':dock==='Telemetry'?'Civilization telemetry':dock==='Civilization'?'Economy & governance':'Expedition journal'}</h2></div><button onClick={()=>setDock(null)} className="close-sheet" aria-label="Close workspace">×</button></div>
+   {dock==="Environment"&&worldId&&<InterventionPanel worldId={worldId}/>}
+   {dock==="Citizen"&&returnTo&&<button className="return-tool" onClick={()=>{setDock(returnTo);setReturnTo(null)}}>← Back to {returnTo==="Civilization"?"Civic":"Social"}</button>}
+
+   {dock==='Citizen'&&<div className="dossier"><div><label className="directory-label" htmlFor="agent-search">Citizen directory <small>{matchingAgents.length} matches</small></label><input id="agent-search" className="filter" placeholder="Search by name or role" value={filter} onChange={e=>setFilter(e.target.value)}/><div className="agent-list">{!matchingAgents.length&&<p>No citizens match this search.</p>}{matchingAgents.map(c=><button key={c.id} className={selectedCitizenId===c.id?'active':''} onClick={()=>store.selectCitizen(c.id)}><span>{c.name}</span><span>{c.role}</span></button>)}</div></div>{selected?<><div><div className="eyebrow">Agent {String(selected.id).padStart(3,'0')} · {selected.role}</div><div className="agent-name">{selected.name}</div><Meter label="Vitality" value={selected.health}/><Meter label="Energy" value={selected.energy}/><Meter label="Hunger" value={selected.hunger}/><Meter label="Thirst" value={selected.thirst}/></div><div className="dossier-decision"><h3>Current decision</h3><strong>{selected.decision?.action??'Idle'}</strong><p>{selected.decision?.purpose} · {selected.decision?.source??'pending'}</p>{selected.decision?.reason&&<p>{selected.decision.reason}</p>}<button onClick={()=>{setIntelligenceSection("decisions");setNavigationRequest(v=>v+1);setVisitedIntelligence(true);setView("Intelligence");tactile()}}>Open decision history ↗</button></div><LifeSection citizen={(citizens[selected.id]??selected) as never}/>{worldId&&<CitizenAmbitions citizenId={selected.id} worldId={worldId}/>}</>:<div className="empty">Select a citizen on the world or in the directory.</div>}</div>}
+   {(dock==='Civilization'||(dock==='Citizen'&&returnTo==='Civilization'))&&worldId&&<div hidden={dock!=='Civilization'}><CivilizationPanel worldId={worldId} onCitizen={id=>openCitizen(id,'Civilization')}/></div>}
+   {(dock==='Social'||(dock==='Citizen'&&returnTo==='Social'))&&<div hidden={dock!=='Social'}><SocialPanel worldId={worldId} onCitizen={id=>openCitizen(id,'Social')}/></div>}
+   {dock==="Timeline"&&<><TimelineControls checkpoints={checkpoints.data??[]} labels={labels.data??{}} tick={checkpointTick} name={checkpointLabel}
+     preview={preview} playing={playing} busy={busy||pinning} onTick={t=>{setNotice("");setCheckpointTick(t);setPreview(false);setPlaying(false)}}
+     onName={setCheckpointLabel} onPin={async()=>{if(!worldId||pinning)return;setPinning(true);setNotice("");try{await timelineApi.pin(worldId,checkpointTick,checkpointLabel.trim());await labels.refetch();setNotice("Checkpoint saved")}catch(e){setNotice(String(e))}finally{setPinning(false)}}}
+     onPreview={()=>{setPlaying(false);setPreview(p=>!p);setDock(null);document.querySelector(".world-explorer")?.scrollIntoView({block:"start"})}} onPlay={()=>{if(playing){setPlaying(false);return}setCheckpointTick(checkpoints.data![0]);setPreview(true);setPlaying(true)}}
+     onBranch={async()=>{if(await fork())setDock(null)}}/><p role="status">{notice}</p></>}
+   {dock==="Telemetry"&&<TelemetryPanel history={history} latest={m}/>}
+   {dock==='Journal'&&<div className="journal-reader">
+     <label htmlFor="journal-search">Recent events <small>{journalEntries.length} shown</small></label>
+     <input id="journal-search" type="search" placeholder="Find an event, citizen or tick" value={journalQuery} onChange={e=>setJournalQuery(e.target.value)}/>
+     <div className="journal-grid">{journalEntries.map(e=>{
+       const pos=eventPosition(e.payload), id=e.payload.citizen_id;
+       return <article className="event" key={e.seq}><b>Tick {e.tick}</b><div><details><summary><strong>{e.kind.replaceAll('_',' ')}</strong></summary><dl>{Object.entries(e.payload).map(([key,value])=><div key={key}><dt>{key.replaceAll('_',' ')}</dt><dd>{typeof value==="object"?JSON.stringify(value):String(value)}</dd></div>)}</dl>{!Object.keys(e.payload).length&&<small>No additional event data.</small>}</details>
+         {typeof id==='number'&&<small>{citizens[id]?.name??'Citizen'} #{id}</small>}</div>
+         {pos!==undefined&&<button onClick={()=>{focusTile(pos)}}>Locate</button>}</article>;
+     })}</div>{!journalEntries.length&&<p>{events.length?'No matching events.':'No events recorded yet.'}</p>}
+   </div>}
+
+  </section>}
+
+ </main>}
+ {visitedIntelligence&&<div className="product-workspace" hidden={view!=="Intelligence"}><IntelligenceStudio key={worldId??"uninitialized"} worldId={worldId} citizens={state.data?.citizens??live} tick={state.data?.tick??tick} initialSection={intelligenceSection} navigationRequest={navigationRequest} visible={view==="Intelligence"} onWorld={()=>navigate("World")}/></div>} 
+ {visitedExperiments&&<div className="product-workspace" hidden={view!=="Experiments"}><ExperimentStudio worldId={worldId}/></div>}
+ </div>
 }
+export default function App(){return <QueryClientProvider client={client}><Suspense fallback={<div className="scene-loading">Loading studio…</div>}><Console/></Suspense></QueryClientProvider>}
 
-function EventFeed() {
-  const events = useWorldStore((s) => s.events);
-  const notable = events.filter((e) => NOTABLE_EVENT_KINDS.has(e.kind)).slice(-30).reverse();
 
-  return (
-    <div style={{ marginTop: 16 }}>
-      <h2 style={{ fontSize: 14, color: hex(colors.ink), margin: "0 0 8px" }}>Recent events</h2>
-      {notable.length === 0 && (
-        <div style={{ fontSize: 12, color: hex(colors.inkMuted) }}>Nothing notable yet.</div>
-      )}
-      <ul style={{ listStyle: "none", margin: 0, padding: 0, fontSize: 12 }}>
-        {notable.map((e) => (
-          <li
-            key={e.seq}
-            style={{
-              padding: "4px 0",
-              borderBottom: `1px solid ${hex(colors.panelBorder)}`,
-              color: e.kind.includes("rejected") || e.kind === "citizen_died" || e.kind === "plan_failed"
-                ? hex(colors.danger)
-                : hex(colors.ink),
-            }}
-          >
-            <span style={{ color: hex(colors.inkMuted) }}>t{e.tick}</span> {describeEvent(e)}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
 
-const COMMAND_KINDS = ["adjust_storage", "set_regeneration", "set_trade_friction"] as const;
-type CommandKind = (typeof COMMAND_KINDS)[number];
 
-const DEFAULT_PARAMS: Record<CommandKind, Record<string, string>> = {
-  adjust_storage: { settlement_id: "0", resource: "food", delta: "20" },
-  set_regeneration: { resource: "food", amount: "6" },
-  set_trade_friction: { pct: "10" },
-};
 
-/** Lets a user manually issue the scenario-intervention commands the
- * backend already validates and applies (guide's "intervention drawer",
- * Phase 4) — no new API surface, just a form over the existing
- * `POST /worlds/{id}/commands` endpoint. */
-function InterventionDrawer({ worldId }: { worldId: string }) {
-  const [open, setOpen] = useState(false);
-  const [kind, setKind] = useState<CommandKind>("adjust_storage");
-  const [params, setParams] = useState<Record<string, string>>(DEFAULT_PARAMS.adjust_storage);
-  const [status, setStatus] = useState<string | null>(null);
 
-  const changeKind = (next: CommandKind) => {
-    setKind(next);
-    setParams(DEFAULT_PARAMS[next]);
-    setStatus(null);
-  };
 
-  const submit = () => {
-    const numericKeys = new Set(["settlement_id", "delta", "amount", "pct"]);
-    const parsed: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(params)) {
-      parsed[key] = numericKeys.has(key) ? Number(value) : value;
-    }
-    setStatus("submitting…");
-    api
-      .submitCommand(worldId, kind, parsed, `ui-${Date.now()}-${Math.random().toString(36).slice(2)}`)
-      .then((res) => setStatus(`${res.status}`))
-      .catch((e) => setStatus(`error: ${String(e)}`));
-  };
 
-  return (
-    <div style={{ marginTop: 16, borderTop: `1px solid ${hex(colors.panelBorder)}`, paddingTop: 12 }}>
-      <button
-        onClick={() => setOpen((v) => !v)}
-        style={{
-          background: "transparent",
-          border: "none",
-          cursor: "pointer",
-          fontSize: 14,
-          color: hex(colors.ink),
-          padding: 0,
-          marginBottom: 8,
-        }}
-      >
-        {open ? "▾" : "▸"} Interventions
-      </button>
-      {open && (
-        <div style={{ fontSize: 12 }}>
-          <select
-            value={kind}
-            onChange={(e) => changeKind(e.target.value as CommandKind)}
-            style={{ width: "100%", marginBottom: 6 }}
-          >
-            {COMMAND_KINDS.map((k) => (
-              <option key={k} value={k}>
-                {k}
-              </option>
-            ))}
-          </select>
-          {Object.keys(params).map((key) => (
-            <label key={key} style={{ display: "block", marginBottom: 4 }}>
-              {key}
-              <input
-                value={params[key]}
-                onChange={(e) => setParams((p) => ({ ...p, [key]: e.target.value }))}
-                style={{ width: "100%" }}
-              />
-            </label>
-          ))}
-          <button onClick={submit} style={{ width: "100%", marginTop: 4 }}>
-            Submit
-          </button>
-          {status && <div style={{ marginTop: 6, color: hex(colors.inkMuted) }}>{status}</div>}
-        </div>
-      )}
-    </div>
-  );
-}
 
-function Inspector({ worldId }: { worldId: string }) {
-  const citizens = useWorldStore((s) => s.citizens);
-  const selectedId = useWorldStore((s) => s.selectedCitizenId);
-  const selectCitizen = useWorldStore((s) => s.selectCitizen);
-  const list = Object.values(citizens).sort((a, b) => a.id - b.id);
-  const selected = selectedId !== null ? citizens[selectedId] : null;
-
-  return (
-    <aside style={{ width: 260, borderLeft: `1px solid ${hex(colors.panelBorder)}`, padding: 12, overflowY: "auto" }}>
-      <h2 style={{ fontSize: 14, color: hex(colors.ink), margin: "0 0 8px" }}>Citizens</h2>
-      <ul style={{ listStyle: "none", margin: 0, padding: 0, fontSize: 13 }}>
-        {list.map((c) => (
-          <li key={c.id}>
-            <button
-              onClick={() => selectCitizen(c.id)}
-              style={{
-                display: "block",
-                width: "100%",
-                textAlign: "left",
-                padding: "4px 6px",
-                marginBottom: 2,
-                background: c.id === selectedId ? hex(colors.panelBorder) : "transparent",
-                border: "none",
-                borderRadius: 4,
-                color: c.alive ? hex(colors.ink) : hex(colors.inkMuted),
-                cursor: "pointer",
-              }}
-            >
-              #{c.id} {c.name ?? ""} {!c.alive && "(dead)"}
-            </button>
-          </li>
-        ))}
-      </ul>
-      {selected && (
-        <div style={{ marginTop: 12, fontSize: 13, color: hex(colors.ink) }}>
-          <div>Action: {selected.action ?? "idle"}</div>
-          {selected.decision?.source === "ai" && (
-            <div
-              style={{
-                marginTop: 8,
-                padding: 8,
-                background: hex(colors.panel),
-                border: `1px solid ${hex(colors.panelBorder)}`,
-                borderRadius: 4,
-              }}
-            >
-              <div style={{ fontSize: 11, textTransform: "uppercase", color: hex(colors.inkMuted), marginBottom: 4 }}>
-                AI decision
-              </div>
-              <div>{selected.decision.reason || "(no reason given)"}</div>
-            </div>
-          )}
-        </div>
-      )}
-      <EventFeed />
-      <InterventionDrawer worldId={worldId} />
-    </aside>
-  );
-}
-
-function hex(n: number): string {
-  return `#${n.toString(16).padStart(6, "0")}`;
-}
-
-function WorldView({ worldId }: { worldId: string }) {
-  useWorldStream(worldId);
-  const tick = useWorldStore((s) => s.tick);
-  const connectionStatus = useWorldStore((s) => s.connectionStatus);
-  const { data: world } = useQuery({
-    queryKey: ["world", worldId],
-    queryFn: () => api.getWorld(worldId),
-    refetchInterval: 2000,
-  });
-
-  return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100vh", fontFamily: "Inter, system-ui, sans-serif" }}>
-      <header
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 16,
-          padding: "8px 16px",
-          background: hex(colors.panel),
-          borderBottom: `1px solid ${hex(colors.panelBorder)}`,
-          color: hex(colors.ink),
-          fontSize: 13,
-        }}
-      >
-        <strong>Synapse World</strong>
-        <span>{world?.scenario_id ?? "…"}</span>
-        <span>tick {tick}</span>
-        <span style={{ color: connectionStatus === "open" ? hex(colors.ink) : hex(colors.danger) }}>
-          {connectionStatus}
-        </span>
-      </header>
-      <div style={{ flex: 1, display: "flex", minHeight: 0 }}>
-        <main style={{ flex: 1 }}>
-          <PixiMap />
-        </main>
-        <Inspector worldId={worldId} />
-      </div>
-    </div>
-  );
-}
-
-function Bootstrap() {
-  const [worldId, setWorldId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    api
-      .createWorld("baseline")
-      .then((world) => {
-        if (!cancelled) setWorldId(world.id);
-      })
-      .catch((e) => {
-        if (!cancelled) setError(String(e));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  if (error) {
-    return (
-      <div style={{ padding: 24, fontFamily: "sans-serif", color: hex(colors.danger) }}>
-        Could not reach the Synapse World API: {error}
-        <br />
-        Is <code>uv run synapse-api</code> running (or `docker compose up`)?
-      </div>
-    );
-  }
-  if (!worldId) {
-    return <div style={{ padding: 24, fontFamily: "sans-serif", color: hex(colors.inkMuted) }}>Starting a world…</div>;
-  }
-  return <WorldView worldId={worldId} />;
-}
-
-export default function App() {
-  return (
-    <QueryClientProvider client={queryClient}>
-      <Bootstrap />
-    </QueryClientProvider>
-  );
-}
