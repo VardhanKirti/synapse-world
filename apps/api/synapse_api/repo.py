@@ -59,6 +59,11 @@ async def get_world(session: AsyncSession, world_id: uuid.UUID) -> World | None:
     return await session.get(World, world_id)
 
 
+async def list_running_worlds(session: AsyncSession) -> list[uuid.UUID]:
+    result = await session.execute(select(World.id).where(World.status == "running"))
+    return list(result.scalars().all())
+
+
 async def update_world_progress(session: AsyncSession, world_id: uuid.UUID, tick: int, version: int) -> None:
     world = await session.get(World, world_id)
     if world is not None:
