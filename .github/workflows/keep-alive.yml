@@ -30,7 +30,10 @@ jobs:
             --retry 3 --retry-delay 15 \
             "${BACKEND_URL%/}/health"
           echo
-      - name: Warm public world preview
+      - name: Warm public world preview (best effort)
+        # The preview cache is best effort (see DEPLOY.md), so a transient 503
+        # while the backend is busy must not fail the whole keep-alive run.
+        continue-on-error: true
         env:
           FRONTEND_URL: ${{ vars.FRONTEND_URL }}
         run: |
@@ -38,5 +41,6 @@ jobs:
             echo "FRONTEND_URL repository variable is not set; skipping preview warming"
             exit 0
           fi
-          curl --fail --silent --show-error --max-time 15 \
+          curl --fail --silent --show-error --max-time 30 \
+            --retry 3 --retry-delay 20 \
             "${FRONTEND_URL%/}/api/world-preview" --output /dev/null
