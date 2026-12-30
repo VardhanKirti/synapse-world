@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { InterventionPanel, TelemetryPanel } from './WorldDataTools';
 import { BrandMark } from './BrandMark';
+import { VisitorCount } from './VisitorCount';
 import { Icon, tactile } from './Workbench';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { api, researchApi, timelineApi, type MetricsOut } from './api';
@@ -84,7 +85,7 @@ function Console(){
  return <div className="shell"><header className="top product-top">
    <button className="brand product-brand" onClick={()=>navigate("World")} aria-label="Synapse World home"><BrandMark className="product-mark"/><span><strong>Synapse<span>World</span></strong><small>Civilization research laboratory</small></span></button>
    <nav className="nav product-nav" aria-label="Main navigation">{navigation.map(([id,label,icon],index)=><button key={id} aria-keyshortcuts={`Alt+${index+1}`} title={`${label} · Alt+${index+1}`} aria-current={view===id?"page":undefined} className={view===id?"active":""} onClick={()=>navigate(id)}><Icon name={icon} size={17}/><span>{label}</span></button>)}</nav>
-   <div className="product-status" role="status"><i className={worldId&&connectionStatus==="open"&&world.data?.status!=="paused"?"live":""}/><span>{worldId?(connectionStatus==="open"?(world.data?.status==="paused"?"Paused":"Live civilization"):store.previewSavedAt!==null?"Saved checkpoint · Connecting live":store.map?"Last available world · Reconnecting":"Connecting to world"):"Ready"}</span></div>
+   <div className="product-end"><div className="product-status" role="status"><i className={worldId&&connectionStatus==="open"&&world.data?.status!=="paused"?"live":""}/><span>{worldId?(connectionStatus==="open"?(world.data?.status==="paused"?"Paused":"Live civilization"):store.previewSavedAt!==null?"Saved checkpoint · Connecting live":store.map?"Last available world · Reconnecting":"Connecting to world"):"Ready"}</span></div><VisitorCount/></div>
  </header>
  {error&&<p className="error">{error}</p>}
  <main className="world-stage" hidden={view!=="World"}>

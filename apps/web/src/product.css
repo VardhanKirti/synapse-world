@@ -102,8 +102,28 @@
   box-shadow:0 1px 3px #10291f50
 }
 
-.product-status {
+.product-end {
   justify-self:end;
+  display:flex;
+  flex-direction:column;
+  align-items:flex-end;
+  gap:4px
+}
+
+.visitor-count {
+  display:flex;
+  gap:8px;
+  color:#8ea595;
+  font-size:10px;
+  white-space:nowrap
+}
+
+.visitor-count b {
+  color:#dce8da;
+  font-weight:600
+}
+
+.product-status {
   display:flex;
   align-items:center;
   gap:7px;
@@ -1852,7 +1872,7 @@
     justify-content:center
   }
 
-  .product-status {
+  .product-end {
     margin-left:auto
   }
 

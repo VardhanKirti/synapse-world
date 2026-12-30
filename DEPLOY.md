@@ -75,6 +75,16 @@ The VM and Docker restart policies keep the backend service available when possi
 
 6. Open the Vercel URL, check that the map and existing world load, and confirm ticks and WebSocket updates when an active world is open. The existing mutation token prompt is used for protected actions.
 
+## Visitor counter (optional)
+
+The header shows new and returning visitor totals from GoatCounter. Without the setting below nothing is loaded or shown.
+
+1. Create a site at https://www.goatcounter.com/signup and pick a code, giving https://YOURCODE.goatcounter.com.
+2. In that site's Settings, enable "Allow adding visitor counts on your website" (off by default).
+3. In Vercel, set VITE_GOATCOUNTER_URL to https://YOURCODE.goatcounter.com for the Production environment only, then redeploy.
+
+GoatCounter does not recognise returning people itself. The browser keeps a small localStorage record and sends the event `visitor-new` once, then `visitor-returning` once if it comes back 30 minutes or more after its previous page load. "Returning" is therefore how many of the new visitors came back. Clearing site data or using another device counts as new. GoatCounter.com is free for reasonable public use, and its public totals are cached for up to four hours.
+
 ## Updates and free-tier limits
 
 For backend changes, pull the source on the VM, build, apply needed migrations, and recreate the service. Vercel rebuilds the frontend from the linked branch.
