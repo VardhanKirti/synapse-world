@@ -10,7 +10,9 @@ export const RETURNING_EVENT = 'visitor-returning';
 /** A page load this long after the previous one is a return, not a reload. */
 export const RETURN_GAP_MS = 30 * 60_000;
 
-const STORAGE_KEY = 'synapse-visitor';
+// v2: records under the first key may describe visits that were sent to a
+// wrong address and never counted.
+const STORAGE_KEY = 'synapse-visitor-v2';
 
 export interface VisitorRecord { seenAt: number; returned: boolean }
 
@@ -77,5 +79,10 @@ export async function readVisitorCounts(base: string, fetcher: typeof fetch = fe
   }
 }
 
+/** The site URL, also accepting the ".../count" address from GoatCounter's site code. */
+export function siteUrl(value: string): string {
+  return value.trim().replace(/\/+$/, '').replace(/\/count$/, '');
+}
+
 /** e.g. "https://mysite.goatcounter.com"; empty when counting is not configured. */
-export const goatCounterUrl: string = (import.meta.env?.VITE_GOATCOUNTER_URL ?? '').trim().replace(/\/+$/, '');
+export const goatCounterUrl: string = siteUrl(import.meta.env?.VITE_GOATCOUNTER_URL ?? '');

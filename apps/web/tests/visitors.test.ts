@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyVisit, readVisitorCounts, NEW_EVENT, RETURNING_EVENT, RETURN_GAP_MS } from '../src/visitors.ts';
+import { classifyVisit, readVisitorCounts, NEW_EVENT, RETURNING_EVENT, RETURN_GAP_MS, siteUrl } from '../src/visitors.ts';
 
 test('a browser counts once as new and once as returning, never for a reload', () => {
   const first = classifyVisit(null, 0);
@@ -19,4 +19,11 @@ test('counts are hidden when the service fails and zero when an event is unrecor
   assert.deepEqual(await readVisitorCounts('https://x.test', reply(404)), { fresh: '12', returning: '0' });
   assert.equal(await readVisitorCounts('https://x.test', reply(403)), null);
   assert.equal(await readVisitorCounts('https://x.test', (async () => { throw new TypeError('offline'); }) as typeof fetch), null);
+});
+
+test('the configured address may include the /count path', () => {
+  for (const value of ['https://x.test', 'https://x.test/', 'https://x.test/count', ' https://x.test/count/ ']) {
+    assert.equal(siteUrl(value), 'https://x.test');
+  }
+  assert.equal(siteUrl(''), '');
 });
